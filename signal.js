@@ -1,0 +1,239 @@
+// 신호 계산만 담당합니다. DOM·네트워크를 쓰지 않으므로 node로 바로 시험할 수 있습니다.
+// 시간: epoch ms, 길이: 초, 거리: m, 좌표: [lon, lat] (WGS84)
+
+export const NEED = 10;        // 건너기 시작하려면 초록불이 최소 이만큼 남아야 합니다 (초)
+const RUN_LIMIT = 500;         // 이보다 멀면 뛰라고 하지 않습니다 (m)
+const SHORT_WAIT = 15;         // 이만큼만 기다리면 되면 서두르라고 하지 않습니다 (초)
+const DAY = 864e5, KST = 9 * 36e5;
+const SLOT = 90 * 60e3;        // 잰 시각에서 ±90분 안에서만 그 값을 씁니다. 시간대별로 신호 계획이 바뀝니다
+const mod = (a, n) => ((a % n) + n) % n;
+
+// ---------- 걸음 속도 ----------
+// 성별('m'|'f')과 키(cm)로 어림한 속도(m/s). 개인차가 크므로 안내용 근삿값입니다.
+//  걷기: 키 × 0.78~0.79. 172cm 남성 1.34, 160cm 여성 1.26
+//        (Bohannon 1997 편안한 걸음 평균 1.27~1.46 m/s. 바깥에서는 조금 느리다고 보고 아래쪽에 맞춤)
+//  빨리: 걷기 × 1.35 (같은 논문의 최대 걸음 평균 1.75~2.53 m/s보다 낮아 이어서 걸을 수 있는 정도)
+//  뛰기: 키 × 1.5(남) / 1.4(여). 가벼운 조깅 시속 8~9km를 가정한 값으로, 문헌 근거는 없습니다
+export function paces(sex, cm) {
+  const h = cm / 100, walk = h * (sex === 'f' ? 0.79 : 0.78);
+  return { walk, fast: walk * 1.35, run: h * (sex === 'f' ? 1.4 : 1.5) };
+}
+
+// 지금 어떻게 가면 되는지: go 건널 수 있음 / hold 앞에서 기다림 / walk 걷기 / fast 빨리 걷기 / run 뛰기 / miss 뛰어도 못 잡음 / slow 서두를 필요 없음
+export function advise(p, left, pace) {
+  if (!p.state) return null;
+  if (left < 15) return p.wait === 0 ? 'go' : 'hold';
+  if (p.wait === 0) return 'walk';
+  if (p.wait != null && p.wait <= SHORT_WAIT) return 'slow';
+  if (!p.hurry || p.hurry > pace.run) return 'miss';
+  if (p.hurry <= pace.fast) return 'fast';
+  return left <= RUN_LIMIT ? 'run' : 'slow';
+}
+
+// ---------- 신호 상태 ----------
+// sig = {on, end, green?, red?, err?} : 지금 색(on=초록), 그 색이 끝나는 시각, 초록·빨강 길이
+
+export function stateAt(sig, t) {
+  if (!sig) return null;
+  if (t < sig.end) return { on: sig.on, left: (sig.end - t) / 1000 };
+  if (!sig.green || !sig.red) return null;            // 주기를 모르면 다음 색부터는 말하지 않습니다
+  const c = sig.green + sig.red, e = mod((t - sig.end) / 1000, c);
+  const first = sig.on ? sig.red : sig.green;
+  return e < first ? { on: !sig.on, left: first - e } : { on: sig.on, left: c - e };
+}
+
+// from에 출발해 dist를 speed로 걸을 때 도착 시점의 신호와, max 이하로 서두르면 잡을 수 있는 초록불(hurry = 필요한 최소 속도)
+export function plan(sig, from, dist, speed, max) {
+  const arrive = from + (dist / speed) * 1000, s = stateAt(sig, arrive);
+  if (!s) return { arrive, state: null, wait: null };
+  const slack = sig.err || 0;
+  const need = Math.min(NEED, (sig.green || NEED * 2) / 2);
+  const ok = (t) => { const x = stateAt(sig, t); return x?.on && x.left >= need + slack; };
+  if (ok(arrive)) return { arrive, state: s, wait: 0 };
+  const wait = s.on ? (sig.red ? s.left + sig.red : null) : s.left;
+  let hurry = null;
+  for (let t = arrive - 1000; dist / ((t - from) / 1000) <= max && t > from; t -= 1000)
+    if (ok(t)) { hurry = dist / ((t - from) / 1000); break; }
+  return { arrive, state: s, wait, hurry };
+}
+
+// ---------- 직접 잰 신호 ----------
+// rec = {anchor: 초록불이 켜진 시각, green, red, cycErr: 주기 1회당 오차(초), days: 다른 날에도 맞은 횟수}
+
+const dayNo = (t) => Math.floor((t + KST) / DAY);
+const weekend = (t) => [0, 6].includes(new Date(t + KST).getUTCDay());
+const todGap = (a, b) => { const d = mod(a - b, DAY); return Math.min(d, DAY - d); };
+
+export const findRecord = (recs, t) => (recs || [])
+  .filter((r) => weekend(r.anchor) === weekend(t) && todGap(r.anchor, t) <= SLOT)
+  .sort((a, b) => todGap(a.anchor, t) - todGap(b.anchor, t))[0] || null;
+
+// 다른 날에는 "신호 계획이 매일 같은 시각에 같은 위상으로 돈다"고 가정합니다.
+// 가정이 맞는지는 다른 날 다시 눌렀을 때(days) 드러나므로, 그 전까지는 verified=false 입니다.
+export function fromRecord(rec, t) {
+  if (!rec) return null;
+  const days = dayNo(t) - dayNo(rec.anchor), a = rec.anchor + days * DAY, c = rec.green + rec.red;
+  const e = mod((t - a) / 1000, c), on = e < rec.green;
+  const err = 1 + (Math.abs(t - a) / 1000 / c) * rec.cycErr;
+  return {
+    on, end: t + (on ? rec.green - e : c - e) * 1000, green: rec.green, red: rec.red, err,
+    days, verified: days === 0 || rec.days > 0, stale: err > Math.min(12, rec.green / 2),
+  };
+}
+
+// 신호가 바뀌는 순간의 탭을 모아 초록·빨강 길이를 얻습니다
+export function tap(draft, on, t) {
+  const last = draft.taps.at(-1), d = { ...draft, taps: [...draft.taps, { on, t }].slice(-20) };
+  const gap = last && (t - last.t) / 1000;
+  if (last && last.on !== on && gap >= 3 && gap < 300) d[last.on ? 'green' : 'red'] = Math.round(gap);
+  return d;
+}
+
+// 저장: 같은 시간대 기록이 있으면 위상을 다시 맞추고, 주기 오차를 줄입니다
+export function save(recs, draft) {
+  const last = draft.taps.at(-1), { green, red } = draft;
+  if (!last || !(green >= 3) || !(red >= 3)) return null;
+  const anchor = last.on ? last.t : last.t - green * 1000;
+  const old = findRecord(recs, anchor), rec = { anchor, green, red, cycErr: 1, days: 0, taps: draft.taps }; // 탭 두 번 + 반올림 ≈ 1초
+  if (old && old.green === green && old.red === red) {
+    const days = dayNo(anchor) - dayNo(old.anchor);
+    const el = (anchor - old.anchor - days * DAY) / 1000, c = green + red;
+    const n = Math.round(el / c), off = el - n * c;
+    if (days) rec.days = Math.abs(off) <= 4 ? old.days + 1 : 0;
+    else rec.days = old.days;
+    rec.cycErr = old.cycErr;
+    // 같은 날 다시 누른 경우: 몇 번째 주기인지 분명할 때만 주기를 고칩니다
+    if (!days && n >= 1 && n * old.cycErr < c / 4 && Math.abs(off) <= n * old.cycErr + 2) {
+      const cyc = el / n, err = Math.min(old.cycErr, 1 / n);
+      const c2 = Math.abs(cyc - Math.round(cyc)) <= err ? Math.round(cyc) : cyc;
+      rec.red = +(red + c2 - c).toFixed(2);
+      rec.cycErr = err;
+    }
+  }
+  return [...(recs || []).filter((r) => r !== old), rec];
+}
+
+// ---------- 실시간 API 응답 ----------
+const DIR = { nt: 0, ne: 45, et: 90, se: 135, st: 180, sw: 225, wt: 270, nw: 315 };
+const kstTime = (s) => { // "20261208151832" 또는 "2026-12-08 15:18:32"
+  const m = String(s ?? '').replace(/\D/g, '').match(/^(\d{4})(\d\d)(\d\d)(\d\d)(\d\d)(\d\d)/);
+  return m ? Date.UTC(m[1], m[2] - 1, m[3], m[4], m[5], m[6]) - KST : NaN;
+};
+
+// 방향별 보행신호만 꺼냅니다. 못 쓰는 값은 null로 남겨 "방향이 있었다"는 사실은 보존합니다.
+function pedestrian(row, stat, rem, perSec, stamp, now) {
+  const age = now - stamp;
+  if (!(age < 60e3 && age > -10e3)) return {};        // 멈춘 장비의 오래된 값
+  const out = {};
+  for (const k in DIR) {
+    const name = row[k + stat], raw = row[k + rem];
+    if (!name) continue;
+    const on = /Movement-Allowed$/i.test(name) ? true : /^stop-And-Remain$/i.test(name) ? false : null;
+    const left = raw === '' || raw == null ? NaN : Number(raw) / perSec, end = stamp + left * 1000;
+    // 36001(모름)·255000(모름) 제외. 바뀌는 순간에는 색과 잔여시간이 어긋나 2초 미만도 버립니다
+    out[k] = on === null || !(left >= 2 && left < 255) || end - now < 1000 ? null : { on, end };
+  }
+  return out;
+}
+
+// 서울 T-Data: 0.1초 단위
+export const parseSeoul = (row, now) =>
+  pedestrian(row, 'PdsgStatNm', 'PdsgRmdrCs', 10, Number(row.trsmUtcTime), now);
+
+// 전국 통합: 명세는 모두 "센티초"지만 울산은 1/1000초, 서울은 1/10초로 옵니다. 모르는 지역은 쓰지 않습니다
+export function parseNational(row, now) {
+  const perSec = { 31: 1000, 11: 10 }[String(row.stdgCd).slice(0, 2)];
+  return perSec ? pedestrian(row, 'PdsgSttsNm', 'PdsgRmndCs', perSec, kstTime(row.totDt), now) : {};
+}
+
+const angle = (a, b) => Math.abs(mod(a - b + 180, 360) - 180);
+
+// 여러 방향 중 내가 건널 횡단보도의 신호를 고릅니다. 확신할 수 없으면 null (잘못된 초록불이 가장 위험)
+// 서울 방향 코드 = 교차로 중심에서 본 횡단보도 방위 + 90°. 공식 문서가 아닌 공개 실측 기록에 근거한 추정입니다.
+export function pickDirection(dirs, center, crossing, walk, seoul) {
+  const keys = Object.keys(dirs), v = Object.values(dirs);
+  if (!keys.length) return null;
+  if (v.every((x) => x && x.on === v[0].on && Math.abs(x.end - v[0].end) <= 1500)) return { ...v[0], sure: true };
+  if (!seoul || meters(center, crossing) < 8) return null;
+  let want = mod(bearing(center, crossing) + 90, 360);
+  if (walk != null) {
+    const w = angle(walk, want) > 90 ? mod(walk + 180, 360) : walk;
+    if (angle(w, want) > 45) return null;
+    want = w;
+  }
+  const k = keys.sort((a, b) => angle(DIR[a], want) - angle(DIR[b], want))[0];
+  return angle(DIR[k], want) <= 45 && dirs[k] ? { ...dirs[k], sure: false } : null;
+}
+
+// ---------- 경로와 횡단보도 ----------
+const RAD = Math.PI / 180, R = 6371008.8;
+const xy = (p, o) => [(p[0] - o[0]) * RAD * R * Math.cos(o[1] * RAD), (p[1] - o[1]) * RAD * R];
+export const meters = (a, b) => Math.hypot(...xy(b, a));
+export const bearing = (a, b) => { const [x, y] = xy(b, a); return mod(Math.atan2(x, y) / RAD, 360); };
+
+export function decode(str) { // Valhalla polyline6
+  const out = []; let i = 0, la = 0, lo = 0;
+  const next = () => { let r = 0, s = 0, b; do { b = str.charCodeAt(i++) - 63; r |= (b & 31) << s; s += 5; } while (b >= 32); return r & 1 ? ~(r >> 1) : r >> 1; };
+  while (i < str.length) { la += next(); lo += next(); out.push([lo / 1e6, la / 1e6]); }
+  return out;
+}
+export const cumulative = (c) => c.reduce((a, p, i) => (a.push(i ? a[i - 1] + meters(c[i - 1], p) : 0), a), []);
+
+// 점 p에서 가장 가까운 경로 위치 {d: 떨어진 거리, along: 출발점부터 거리, i: 구간 번호}
+export function project(coords, cum, p, min = 0, max = Infinity) {
+  let best = { d: Infinity, along: 0, i: 0 };
+  for (let i = 0; i < coords.length - 1; i++) {
+    if (cum[i + 1] < min || cum[i] > max) continue;
+    const a = xy(coords[i], p), b = xy(coords[i + 1], p), v = [b[0] - a[0], b[1] - a[1]];
+    const L = v[0] ** 2 + v[1] ** 2, u = L ? Math.max(0, Math.min(1, -(a[0] * v[0] + a[1] * v[1]) / L)) : 0;
+    const d = Math.hypot(a[0] + u * v[0], a[1] + u * v[1]);
+    if (d < best.d) best = { d, along: cum[i] + u * (cum[i + 1] - cum[i]), i };
+  }
+  return best;
+}
+
+const ON_FOOT = new Set(['pedestrian_crossing', 'footway', 'sidewalk', 'pedestrian', 'path', 'cycleway', 'steps']);
+
+const pointAt = (coords, cum, a) => {
+  let i = cum.findIndex((v) => v >= a); if (i < 0) i = cum.length - 1; if (i < 1) return coords[0];
+  const u = Math.max(0, Math.min(1, (a - cum[i - 1]) / (cum[i] - cum[i - 1] || 1)));
+  return [0, 1].map((k) => coords[i - 1][k] + u * (coords[i][k] - coords[i - 1][k]));
+};
+
+// nodes: 신호 횡단보도 [lon,lat], pins: 내가 추가한 {id,p}, skip: 내가 뺀 id, force: 내가 넣은 id
+//  확정: 경로가 보행로·횡단보도로 그 점을 지남
+//  추정(guess): 보도가 지도에 없어 차도 중심선으로 안내될 때, 곧게 지나는 교차로의 옆쪽 횡단보도
+// 차도를 "따라" 걸으며 지나는 점은 그 차도를 가로지르는 횡단보도이므로 넣지 않습니다.
+export function crossingsOn(route, nodes, pins = [], skip = new Set(), force = new Set()) {
+  const { coords, cum, uses } = route, found = [];
+  const lons = coords.map((c) => c[0]), lats = coords.map((c) => c[1]), m = 1e-3;
+  const box = [Math.min(...lons) - m, Math.min(...lats) - m, Math.max(...lons) + m, Math.max(...lats) + m];
+  const add = (id, p, mine) => {
+    if (p[0] < box[0] || p[0] > box[2] || p[1] < box[1] || p[1] > box[3]) return;
+    const q = project(coords, cum, p); if (q.d > (force.has(id) ? 80 : 30)) return; // 직접 지정한 곳은 넓은 도로를 고려해 더 멀어도 받습니다
+    // 점의 바로 앞뒤 구간이 보행로인지 봅니다
+    const segs = q.d > 5 ? [] : [q.i - 1, q.i, q.i + 1].filter((i) => i >= 0 && i < coords.length - 1 && cum[i] <= q.along + 1 && cum[i + 1] >= q.along - 1);
+    const foot = segs.filter((i) => ON_FOOT.has(uses[i]));
+    const i = foot[0] ?? q.i;
+    found.push({ id, p, along: q.along, d: q.d, road: !ON_FOOT.has(uses[q.i]), mine, foot: foot.length > 0, part: foot.length < segs.length, walk: foot.length ? bearing(coords[i], coords[i + 1]) : null });
+  };
+  pins.forEach((x) => add(x.id, x.p, true));
+  nodes.forEach((p) => add(idOf(p), p, false));
+  const straight = (a) => a > 12 && a < cum.at(-1) - 12 && angle(bearing(pointAt(coords, cum, a - 15), pointAt(coords, cum, a)), bearing(pointAt(coords, cum, a), pointAt(coords, cum, a + 15))) < 35;
+
+  const hit = found.filter((x) => !skip.has(x.id) && (x.mine || force.has(x.id) || x.foot)).map((x) => ({ ...x, guess: x.foot && x.part && !x.mine && !force.has(x.id) }))
+    .sort((a, b) => a.along - b.along);
+  // 중앙분리대가 있는 도로는 한 횡단보도가 점 두 개로 나뉘어 있습니다. 같은 방향으로 이어지면 하나로 봅니다
+  for (let i = hit.length - 1; i > 0; i--) {
+    const x = hit[i], y = hit[i - 1];
+    if (!x.mine && !y.mine && x.foot && y.foot && x.along - y.along < 25 && angle(x.walk, y.walk) < 30) hit.splice(i, 1);
+  }
+  const side = found.filter((x) => !x.foot && x.road && x.d > 5 && !skip.has(x.id) && straight(x.along)
+    && !found.some((y) => y.d <= 5 && Math.abs(y.along - x.along) < 6)).sort((a, b) => a.d - b.d);
+  // 사용자가 한쪽을 "안 건넘"으로 뺐다면 같은 교차로의 반대쪽도 다시 추정하지 않습니다
+  const no = found.filter((x) => skip.has(x.id));
+  for (const x of side) if (![...hit, ...no].some((y) => Math.abs(y.along - x.along) < 25))
+    hit.push({ ...x, guess: true, walk: bearing(pointAt(coords, cum, x.along - 5), pointAt(coords, cum, x.along + 5)) });
+  return hit.sort((a, b) => a.along - b.along);
+}
+export const idOf = (p) => p[1].toFixed(5) + ',' + p[0].toFixed(5);

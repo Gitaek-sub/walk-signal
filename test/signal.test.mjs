@@ -1,0 +1,150 @@
+// 실행: node --test
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import * as S from '../signal.js';
+
+const T = Date.parse('2026-01-05T08:00:00+09:00'); // 월요일
+const MIN = 60e3, DAY = 864e5;
+const near = (a, b, e = 0.01) => assert.ok(Math.abs(a - b) <= e, `${a} ≉ ${b}`);
+
+test('주기를 알면 다음 색까지 이어서 계산하고, 모르면 침묵한다', () => {
+  const sig = { on: false, end: T + 40e3, green: 30, red: 90 };
+  assert.deepEqual(S.stateAt(sig, T), { on: false, left: 40 });
+  assert.deepEqual(S.stateAt(sig, T + 40e3), { on: true, left: 30 });
+  assert.deepEqual(S.stateAt(sig, T + 70e3), { on: false, left: 90 });
+  assert.deepEqual(S.stateAt(sig, T + 160e3), { on: true, left: 30 });
+  assert.equal(S.stateAt({ on: false, end: T + 40e3 }, T + 41e3), null);
+});
+
+test('도착 예측: 그대로 / 대기 / 서두르기', () => {
+  const sig = { on: false, end: T + 100e3, green: 30, red: 90 }; // 초록 100~130초
+  assert.equal(S.plan(sig, T, 110, 1, 2.6).wait, 0);
+  const late = S.plan(sig, T, 140, 1, 2.6);                         // 140초 도착 → 빨강 80초 남음
+  near(late.wait, 80); near(late.hurry, 140 / 120);            // 초록이 10초 남는 120초에 맞춤
+  near(S.plan(sig, T, 125, 1, 2.6).wait, 95);                       // 초록 5초 남음 → 다음 초록
+  assert.equal(S.plan(sig, T, 140, 1, 1.1).hurry, null);          // 낼 수 있는 속도를 넘으면 권하지 않음
+  assert.equal(S.plan({ on: true, end: T + 20e3 }, T, 100, 1, 2.6).state, null);
+});
+
+test('성별·키로 걷기 < 빨리 걷기 < 뛰기, 상황에 맞는 하나만 안내한다', () => {
+  const m = S.paces('m', 172), f = S.paces('f', 160);
+  near(m.walk, 1.34); near(f.walk, 1.26); near(m.run * 3.6, 9.3, 0.05); near(f.run * 3.6, 8.1, 0.05);
+  for (const [s, h] of [['m', 100], ['m', 220], ['f', 100], ['f', 220]]) { const p = S.paces(s, h); assert.ok(p.walk < p.fast && p.fast < p.run); }
+  const act = (left, green, wait = 65) => { // 초록이 지금부터 green초 뒤에 끝나는 신호
+    const p = S.plan({ on: true, end: T + green * 1e3, green: 25, red: wait }, T, left, m.walk, m.run); return S.advise(p, left, m);
+  };
+  assert.equal(act(20, 26), 'walk');              // 15초 도착, 11초 남음
+  assert.equal(act(134, 95), 'fast');             // 100초 도착 → 85초 안에 가야 함(1.58)
+  assert.equal(act(134, 70), 'run');              // 60초 안(2.23)
+  assert.equal(act(134, 50), 'miss');             // 40초 안(3.35) → 뛰어도 못 잡음
+  assert.equal(act(600, 280, 300), 'slow');       // 뛰면 되지만 500m를 넘음
+  assert.equal(act(10, 25), 'go'); assert.equal(act(10, 5), 'hold');
+  const soon = S.plan({ on: false, end: T + 105e3, green: 25, red: 65 }, T, 134, m.walk, m.run);
+  assert.equal(S.advise(soon, 134, m), 'slow');   // 5초만 기다리면 되므로 서두르지 않음
+  // 같은 신호라도 걷는 위치에 따라 안내가 바뀜: 뛰기 → (뛰어서 가까워지면) 걷기
+  const sig = { on: true, end: T + 70e3, green: 25, red: 65 }, at = (sec, left) => S.advise(S.plan(sig, T + sec * 1e3, left, m.walk, m.run), left, m);
+  assert.equal(at(0, 134), 'run'); assert.equal(at(45, 134 - 45 * m.run), 'walk'); assert.equal(at(15, 134), 'miss');
+  assert.equal(S.advise({ state: null }, 50, m), null);
+});
+
+test('탭으로 재기: 초록 → 빨강 → 초록', () => {
+  let d = { taps: [] };
+  d = S.tap(d, true, T); d = S.tap(d, false, T + 25.3e3); d = S.tap(d, true, T + 120.2e3);
+  assert.equal(d.green, 25); assert.equal(d.red, 95);
+  const s = S.fromRecord(S.save([], d)[0], T + 130.2e3);
+  assert.equal(s.on, true); near(s.end - (T + 130.2e3), 15e3, 1); assert.equal(s.verified, true);
+});
+
+test('한 번 누르고 길이를 직접 입력해도 된다. 빨강 탭이면 거꾸로 맞춘다', () => {
+  const [r] = S.save([], { taps: [{ on: false, t: T }], green: 25, red: 90 });
+  const s = S.fromRecord(r, T + 1000);
+  assert.equal(s.on, false); near((s.end - T) / 1000, 90);
+  assert.equal(S.save([], { taps: [], green: 25, red: 90 }), null);
+  assert.equal(S.save([], { taps: [{ on: true, t: T }], green: 25 }), null);
+});
+
+test('같은 날 다시 누르면 주기가 정밀해지고, 안 누르면 오차가 커져 멈춘다', () => {
+  let recs = S.save([], { taps: [{ on: true, t: T }], green: 25, red: 95 });          // 추정 120, 실제 121
+  assert.equal(S.fromRecord(recs[0], T + 10 * MIN).stale, false);
+  assert.equal(S.fromRecord(recs[0], T + 80 * MIN).stale, true);
+  recs = S.save(recs, { taps: [{ on: true, t: T + 5 * 121e3 }], green: 25, red: 95 });
+  assert.equal(recs.length, 1); assert.equal(recs[0].red, 96); near(recs[0].cycErr, 0.2);
+});
+
+test('다른 날은 검증 전으로 표시하고, 맞으면 검증·어긋나면 초기화한다', () => {
+  const recs = S.save([], { taps: [{ on: true, t: T }], green: 25, red: 95 });
+  assert.equal(S.fromRecord(recs[0], T + DAY).verified, false);
+  const ok = S.save(recs, { taps: [{ on: true, t: T + DAY + 240e3 + 2e3 }], green: 25, red: 95 });
+  assert.equal(ok[0].days, 1); assert.equal(S.fromRecord(ok[0], T + 2 * DAY).verified, true);
+  const bad = S.save(ok, { taps: [{ on: true, t: T + 2 * DAY + 60e3 }], green: 25, red: 95 });
+  assert.equal(bad[0].days, 0);
+});
+
+test('다른 시간대·주말에는 쓰지 않는다', () => {
+  const recs = S.save([], { taps: [{ on: true, t: T }], green: 25, red: 95 });
+  assert.ok(S.findRecord(recs, T + 80 * MIN));
+  assert.equal(S.findRecord(recs, T + 3 * 60 * MIN), null);
+  assert.equal(S.findRecord(recs, T + 5 * DAY), null); // 토요일
+});
+
+test('서울 응답: 공식 명세 샘플(nePdsg 414 = 41.4초)', () => {
+  const t = 1790571447594, row = { trsmUtcTime: t, nePdsgStatNm: 'stop-And-Remain', nePdsgRmdrCs: 414, seStsgStatNm: 'protected-Movement-Allowed', seStsgRmdrCs: 354 };
+  const d = S.parseSeoul(row, t + 2000);
+  assert.deepEqual(Object.keys(d), ['ne']); // 차량 신호는 무시
+  assert.equal(d.ne.on, false); near((d.ne.end - t) / 1000, 41.4);
+  assert.deepEqual(S.parseSeoul(row, t + 61e3), {});
+  assert.equal(S.parseSeoul({ ...row, nePdsgRmdrCs: 36001 }, t).ne, null);
+  assert.equal(S.parseSeoul({ ...row, nePdsgRmdrCs: 5 }, t).ne, null);
+  assert.equal(S.parseSeoul({ ...row, nePdsgRmdrCs: null }, t).ne, null);
+});
+
+test('전국 응답: 울산은 1/1000초, 빈 값·모르는 지역은 버린다', () => {
+  const now = Date.parse('2026-12-08T15:18:34+09:00');
+  const row = { stdgCd: '3100000000', totDt: '20261208151832', ntPdsgSttsNm: 'stop-And-Remain', ntPdsgRmndCs: '25000', etPdsgSttsNm: '', etPdsgRmndCs: '' };
+  const d = S.parseNational(row, now);
+  assert.deepEqual(Object.keys(d), ['nt']); near((d.nt.end - now) / 1000, 23);
+  assert.equal(S.parseNational({ ...row, ntPdsgRmndCs: '255000' }, now).nt, null);
+  assert.deepEqual(S.parseNational({ ...row, stdgCd: '5000000000' }, now), {});
+});
+
+test('방향 고르기: 모두 같으면 확정, 서울은 +90° 추정, 그 밖은 침묵', () => {
+  const c = [127, 37.5], west = [126.9997, 37.5];
+  const a = { on: true, end: 9e3 }, b = { on: false, end: 50e3 };
+  assert.equal(S.pickDirection({ nt: a, st: { ...a } }, c, west, 0, false).sure, true);
+  assert.equal(S.pickDirection({ nt: a, et: b }, c, west, 180, true).on, true); // 서쪽 갈래 → 북
+  assert.equal(S.pickDirection({ nt: a, et: b }, c, west, 180, true).sure, false);
+  assert.equal(S.pickDirection({ nt: a, et: b }, c, west, 180, false), null);
+  assert.equal(S.pickDirection({ nt: a, et: b }, c, west, 90, true), null);     // 갈래와 나란히 걷는 경우
+  assert.equal(S.pickDirection({ nt: null, et: b }, c, west, 0, true), null);   // 내 방향 값이 버려진 경우
+});
+
+test('차도를 따라 걸으며 지나는 점은 제외, 건널 때만 포함, 내가 추가한 곳은 항상 포함', () => {
+  const coords = [[127, 37.5], [127.001, 37.5], [127.002, 37.5]], cum = S.cumulative(coords);
+  const route = { coords, cum, uses: ['road', 'pedestrian_crossing'] };
+  const along = [127.0005, 37.5], across = [127.0014, 37.5], across2 = [127.0015, 37.5], far = [127.0015, 37.501];
+  const r = S.crossingsOn(route, [along, across, across2, far]);
+  assert.deepEqual(r.map((x) => x.p), [across]);
+  const pin = { id: 'x', p: [127.0004, 37.5001] };
+  assert.equal(S.crossingsOn(route, [], [pin])[0].id, 'x');
+  assert.equal(S.crossingsOn(route, [across], [], new Set([S.idOf(across)])).length, 0);
+  assert.equal(S.crossingsOn(route, [along], [], new Set(), new Set([S.idOf(along)])).length, 1);
+});
+
+test('차도 중심선 안내: 곧게 지나는 교차로의 옆 횡단보도는 추정, 꺾거나 빼면 제외', () => {
+  const dx = 1 / 88e3, dy = 1 / 111e3; // 약 1m
+  const line = [[127, 37.5], [127 + 100 * dx, 37.5], [127 + 200 * dx, 37.5]];
+  const mk = (coords, use = 'road') => ({ coords, cum: S.cumulative(coords), uses: coords.map(() => use) });
+  const on = [127 + 100 * dx, 37.5], left = [127 + 112 * dx, 37.5 + 12 * dy], right = [127 + 113 * dx, 37.5 - 15 * dy];
+  const r = S.crossingsOn(mk(line), [on, left, right]);
+  assert.deepEqual(r.map((h) => [h.p, h.guess]), [[left, true]]);          // 내가 걷는 차도의 횡단보도(on)는 제외, 한쪽만
+  assert.equal(S.crossingsOn(mk(line), [on, left, right], [], new Set([S.idOf(left)])).length, 0);
+  assert.deepEqual(S.crossingsOn(mk(line), [left, right], [], new Set(), new Set([S.idOf(right)])).map((h) => [h.p, h.guess]), [[right, false]]);
+  assert.equal(S.crossingsOn(mk(line, 'footway'), [left]).length, 0);      // 보도가 그려진 곳은 추정하지 않음
+  const wide = [127 + 100 * dx, 37.5 + 60 * dy];                                  // 직접 지정하면 80m까지
+  assert.equal(S.crossingsOn(mk(line), [], [{ id: 'w', p: wide }]).length, 0);
+  assert.equal(S.crossingsOn(mk(line), [], [{ id: 'w', p: wide }], new Set(), new Set(['w'])).length, 1);
+  const turn = [[127, 37.5], [127 + 112 * dx, 37.5], [127 + 112 * dx, 37.5 - 100 * dy]];
+  assert.equal(S.crossingsOn(mk(turn), [left]).length, 0);
+  const half = { ...mk([[127, 37.5], on, [127 + 100 * dx, 37.5 + 80 * dy]]), uses: ['pedestrian_crossing', 'road'] };
+  assert.deepEqual(S.crossingsOn(half, [on]).map((h) => h.guess), [true]);
+});

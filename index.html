@@ -1,0 +1,81 @@
+<!doctype html>
+<html lang="ko">
+<head>
+<meta charset="utf-8">
+<title>신호 맞춰 걷기</title>
+<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+<meta name="description" content="걸어서 도착할 때 횡단보도가 무슨 불일지 미리 알려 주는 도보 길안내">
+<meta name="theme-color" content="#ffffff">
+<link rel="manifest" href="manifest.json">
+<link rel="icon" href="icon.png">
+<link rel="apple-touch-icon" href="icon.png">
+<link rel="stylesheet" href="https://cdn.jsdelivr.net/gh/orioncactus/pretendard@v1.3.9/dist/web/variable/pretendardvariable-dynamic-subset.min.css">
+<link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/maplibre-gl@5.6.0/dist/maplibre-gl.css" integrity="sha384-Nq6PQ+9vJPvw7U/VfDELyrWoGQMsy0gi6QShhaSrGzkpF5KkM40csg2leky+YMTd" crossorigin>
+<link rel="stylesheet" href="style.css">
+</head>
+<body>
+<div id="map" aria-label="지도"></div>
+
+<header id="top">
+  <form id="search" role="search">
+    <input id="q" type="search" placeholder="어디로 걸어갈까요?" aria-label="목적지 검색" autocomplete="off" enterkeyhint="search">
+    <button id="opt" type="button" aria-label="설정"><svg viewBox="0 0 24 24"><path d="M4 7h10M18 7h2M4 17h2M10 17h10"/><circle cx="16" cy="7" r="2"/><circle cx="8" cy="17" r="2"/></svg></button>
+  </form>
+  <ul id="found"></ul>
+  <div id="turn" hidden><b id="turnDist"></b><span id="turnText"></span></div>
+</header>
+
+<button id="locate" type="button" aria-label="내 위치"><svg viewBox="0 0 24 24"><circle cx="12" cy="12" r="4"/><path d="M12 2v4M12 18v4M2 12h4M18 12h4"/></svg></button>
+
+<main id="sheet">
+  <p id="msg" role="status"></p>
+  <section id="place" hidden></section>
+  <section id="mine" hidden><h2>내 신호등</h2><p class="hint">직선거리로 어림해서 알려 드려요.</p><ul id="own"></ul></section>
+  <section id="trip" hidden>
+    <div id="sum"><h1 id="eta"></h1><button id="go" class="dark" type="button"></button><button id="end" type="button">닫기</button></div>
+    <div id="view" role="group" aria-label="보기 방식"><button type="button" data-v="map">지도에 표시</button><button type="button" data-v="list">타일로 모아 보기</button></div>
+    <ol id="tiles"></ol>
+    <p id="more"></p>
+  </section>
+  <p id="safe">참고용 예측이에요. 건널 때는 꼭 실제 신호를 확인하세요.</p>
+</main>
+
+<dialog id="measure">
+  <form method="dialog">
+    <h2>신호 재기</h2>
+    <p>신호가 바뀌는 순간에 누르세요. 초록불과 빨간불이 한 번씩 지나가면 길이가 채워져요.</p>
+    <div class="taps"><button type="button" id="tapG">지금<br>초록불 켜짐</button><button type="button" id="tapR">지금<br>빨간불 켜짐</button></div>
+    <p id="since" role="status"></p>
+    <div class="nums"><label>초록불 길이<span><input id="inG" type="number" inputmode="numeric" min="3" max="300">초</span></label><label>빨간불 길이<span><input id="inR" type="number" inputmode="numeric" min="3" max="600">초</span></label></div>
+    <p class="hint">길이를 이미 알면 직접 적고 한 번만 눌러도 돼요. 10~20분 뒤에 한 번 더 맞추면 다음 날 예측이 훨씬 정확해져요.</p>
+    <div class="row"><button id="wipe" type="button">기록 삭제</button><button value="cancel">취소</button><button id="keep" type="button" class="dark">저장</button></div>
+  </form>
+</dialog>
+
+<dialog id="body">
+  <form method="dialog" id="bodyForm">
+    <h2>걸음 속도를 맞출게요</h2>
+    <p>걸어갈지, 빨리 걸을지, 뛸지 알려 드리는 데만 써요. 이 기기에만 저장돼요.</p>
+    <div class="seg" role="radiogroup" aria-label="성별"><label><input type="radio" name="sex" value="m" required>남성</label><label><input type="radio" name="sex" value="f">여성</label></div>
+    <label>키 (cm)<input id="cm" type="number" inputmode="numeric" min="100" max="220" required></label>
+    <div class="row"><button class="dark">저장</button></div>
+  </form>
+</dialog>
+
+<dialog id="settings">
+  <form method="dialog">
+    <h2>설정</h2>
+    <button id="editBody" type="button">성별·키 바꾸기</button>
+    <h3>실시간 신호 연결</h3>
+    <p>공개된 실시간 보행신호는 서울·울산 일부뿐이에요. 다른 지역은 직접 잰 값으로 예측하니 비워 두세요.</p>
+    <label>공공데이터포털 인증키 (Decoding)<input id="key" type="password" autocomplete="off"></label>
+    <label>서울 중계 주소<input id="proxy" type="url" placeholder="https://….workers.dev" autocomplete="off"></label>
+    <p class="hint">이 기기의 브라우저에만 저장돼요.</p>
+    <div class="row"><button value="cancel">취소</button><button id="saveOpt" type="button" class="dark">저장</button></div>
+  </form>
+</dialog>
+
+<script src="https://cdn.jsdelivr.net/npm/maplibre-gl@5.6.0/dist/maplibre-gl.js" integrity="sha384-GfxBM9x46BaAFxtCq39Fxir8fNZ4VDnwgfi6Kzi5/F1tAFsm0amuuV8kd+Pxzuf/" crossorigin></script>
+<script type="module" src="app.js"></script>
+</body>
+</html>
