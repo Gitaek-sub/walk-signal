@@ -226,7 +226,6 @@ function act(a, id) {
   render();
 }
 document.addEventListener('touchstart', () => {}, { passive: true }); // iOS Safari는 이것이 있어야 :active(눌림 모양)를 그립니다
-document.addEventListener('click', (e) => { if (e.target.closest('button,.maplibregl-canvas')) navigator.vibrate?.(10); }); // 안드로이드 진동
 document.addEventListener('click', (e) => { const b = e.target.closest('[data-a]'); if (b) act(b.dataset.a, b.dataset.id); });
 
 // ---------- 신호: 실시간 → 직접 잰 값 → 없음 ----------
@@ -418,7 +417,7 @@ const press = (on) => () => {
   const t = Date.now(), before = draft; draft = S.tap(draft, on, t);
   if (draft.green !== before.green) $('inG').value = Math.round(draft.green);
   if (draft.red !== before.red) $('inR').value = Math.round(draft.red);
-  navigator.vibrate?.(30); showSince();
+  showSince();
 };
 $('tapG').onclick = press(true); $('tapR').onclick = press(false);
 function showSince() { const l = draft?.taps.at(-1); if (l) $('since').textContent = `${l.on ? '초록불' : '빨간불'} 켜진 지 ${clock((Date.now() - l.t) / 1000)}${draft.green && draft.red ? ' · 저장할 수 있어요' : ''}`; }
