@@ -91,7 +91,7 @@ const WEAK = '위치 신호가 약해요. 마지막 위치로 계산하고 있�
 const lift = () => (innerWidth < 800 ? [0, -$('sheet').offsetHeight / 2 + 30] : [200, 0]); // 시트에 가리지 않는 가운데
 function locate() {
   setFollow(true);
-  if (me) return map.easeTo({ center: me, zoom: Math.max(map.getZoom(), 16), offset: lift() });
+  if (me) return map.easeTo({ center: me, zoom: Math.max(map.getZoom(), 16), duration: 300, offset: lift() });
   if (!navigator.geolocation) return say('이 브라우저에서는 위치를 쓸 수 없어요. 지도를 눌러 출발지를 고르세요.');
   if (watching != null) return;
   watching = navigator.geolocation.watchPosition(onFix, (e) => {
@@ -108,7 +108,10 @@ function onFix({ coords: c, timestamp }) {
   meMark.setLngLat(me).addTo(map);
   if ($('msg').textContent === WEAK) say('');
   render(); if (first) keepAwake();
-  if (follow) map.easeTo({ center: me, zoom: first || nav || map.getZoom() < 14 ? Math.max(map.getZoom(), 16.5) : map.getZoom(), duration: 800, offset: lift() });
+  if (follow) { // 멀리 있으면 바로 옮깁니다. 애니메이션은 다음 위치 신호에 끊겨 확대가 덜 된 채 멈출 수 있습니다
+    const far = first || map.getZoom() < 15;
+    map.easeTo({ center: me, zoom: far || nav ? Math.max(map.getZoom(), 16.5) : map.getZoom(), duration: far ? 0 : 800, offset: lift() });
+  }
   if (first && to && !from && !route) makeRoute();
   if (!route || from) return;
   // 지나온 곳 주변만 봐서, 같은 길을 되돌아오는 경로에서도 위치가 튀지 않게 합니다
