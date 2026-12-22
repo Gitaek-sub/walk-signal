@@ -85,6 +85,9 @@ dialog{width:min(440px,calc(100% - 24px));max-height:calc(100% - 24px);padding:2
 dialog::backdrop{background:#0008}
 dialog h2{font-size:22px;font-weight:800;margin-bottom:6px}
 dialog label{display:block;margin-top:14px;font-weight:700}
+dialog .check:not([hidden]){display:flex;gap:12px;align-items:flex-start;padding:12px;border-radius:12px;background:var(--soft)}
+dialog .check input{flex:none;width:24px;height:24px;min-height:0;margin:0;accent-color:var(--route)}
+dialog .check small{display:block;margin-top:4px;font-size:14px;font-weight:500;color:var(--sub)}
 dialog h3{font-size:18px;font-weight:800;margin:22px 0 4px}
 .seg{display:grid;grid-template-columns:1fr 1fr;gap:8px;margin-top:14px}
 .seg label{position:relative;display:grid;place-items:center;height:56px;margin:0;border:2px solid var(--line);border-radius:12px;font-size:18px;cursor:pointer}

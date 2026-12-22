@@ -30,7 +30,7 @@
 <main id="sheet">
   <p id="msg" role="status"></p>
   <section id="place" hidden></section>
-  <section id="mine" hidden><h2>내 신호등</h2><p class="hint">직선거리로 어림해서 알려 드려요.</p><ul id="own"></ul></section>
+  <section id="mine" hidden><h2 id="mineTitle">내 신호등</h2><p class="hint">직선거리로 어림해서 알려 드려요.</p><ul id="own"></ul></section>
   <section id="trip" hidden>
     <div id="sum"><h1 id="eta"></h1><button id="go" class="dark" type="button"></button><button id="end" type="button">닫기</button></div>
     <div id="view" role="group" aria-label="보기 방식"><button type="button" data-v="map">지도에 표시</button><button type="button" data-v="list">타일로 모아 보기</button></div>
@@ -48,6 +48,7 @@
     <p id="since" role="status"></p>
     <div class="nums"><label>초록불 길이<span><input id="inG" type="number" inputmode="numeric" min="3" max="300">초</span></label><label>빨간불 길이<span><input id="inR" type="number" inputmode="numeric" min="3" max="600">초</span></label></div>
     <p class="hint">길이를 이미 알면 직접 적고 한 번만 눌러도 돼요. 10~20분 뒤에 한 번 더 맞추면 다음 날 예측이 훨씬 정확해져요.</p>
+    <label id="shareBox" class="check" hidden><input id="share" type="checkbox"><span>다른 사람과 함께 쓰기<small>횡단보도 위치, 초록불이 켜진 시각, 초록불·빨간불 길이를 누구나 볼 수 있게 올려요. 이름이나 이동 경로, 성별·키는 보내지 않아요. 90일 뒤 지워지고, ‘기록 삭제’를 누르면 바로 지워져요.</small></span></label>
     <div class="row"><button id="wipe" type="button">기록 삭제</button><button value="cancel">취소</button><button id="keep" type="button" class="dark">저장</button></div>
   </form>
 </dialog>

@@ -81,6 +81,34 @@ export function fromRecord(rec, t) {
   };
 }
 
+// ---------- 여럿이 잰 신호 ----------
+// rows = [{u: 기기 구분, anchor, green, red, cycErr}] (이 휴대폰 시계 기준)
+
+// 두 기록이 같은 신호인지: true 맞음 / false 어긋남 / null 비교할 수 없음.
+// 잰 때가 멀면 주기 오차가 쌓여 우연히 맞을 수 있으므로, 쌓인 오차가 8초를 넘으면 판단하지 않습니다
+export function same(a, b) {
+  if (a.cycErr > b.cycErr) [a, b] = [b, a];
+  if (weekend(a.anchor) !== weekend(b.anchor) || todGap(a.anchor, b.anchor) > SLOT) return null;
+  const c = a.green + a.red;
+  if (Math.abs(a.green - b.green) > 2 || Math.abs(c - b.green - b.red) > 2) return false;
+  const el = (mod(b.anchor - a.anchor + DAY / 2, DAY) - DAY / 2) / 1000, n = Math.round(el / c);
+  return Math.abs(n) * a.cycErr > 8 ? null : Math.abs(el - n * c) <= 4;
+}
+
+// 지금 쓸 묶음을 고릅니다: 두 기기 이상이 맞은 묶음 → 최근 값. weak = 아직 믿기 이른 값(점선)
+export function agreed(rows, t) {
+  const pool = (rows || []).filter((r) => weekend(r.anchor) === weekend(t) && todGap(r.anchor, t) <= SLOT);
+  if (!pool.length) return null;
+  const best = pool.map((b) => {
+    const list = pool.filter((x) => x === b || same(b, x));
+    return { list, devs: new Set(list.map((x) => x.u)).size, last: Math.max(...list.map((x) => x.anchor)) };
+  }).sort((a, b) => (b.devs > 1) - (a.devs > 1) || b.last - a.last || b.devs - a.devs)[0];
+  const rec = [...best.list].sort((a, b) => fromRecord(a, t).err - fromRecord(b, t).err || b.anchor - a.anchor)[0];
+  const clash = pool.some((x) => x.anchor > best.last && same(rec, x) === false); // 더 최근 값이 어긋나면 신호가 바뀌었을 수 있습니다
+  const sig = fromRecord({ ...rec, days: new Set(best.list.map((x) => dayNo(x.anchor))).size - 1 }, t);
+  return { sig, devs: best.devs, clash, weak: best.devs < 2 || clash || !sig.verified || t - best.last > 30 * DAY };
+}
+
 // 신호가 바뀌는 순간의 탭을 모아 초록·빨강 길이를 얻습니다
 export function tap(draft, on, t) {
   const last = draft.taps.at(-1), d = { ...draft, taps: [...draft.taps, { on, t }].slice(-20) };

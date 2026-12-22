@@ -1,5 +1,6 @@
 import * as S from './signal.js';
 
+const SHARE = ''; // 공유 서버(worker/share.js) 주소. 비어 있으면 공유 기능이 보이지 않습니다
 const $ = (id) => document.getElementById(id);
 const esc = (s) => String(s ?? '').replace(/[&<>"']/g, (c) => `&#${c.charCodeAt(0)};`);
 // 같은 github.io 주소의 다른 프로젝트와 저장 공간을 함께 쓰므로 이름 앞에 구분자를 붙입니다
@@ -43,7 +44,7 @@ map.on('load', () => {
   map.addSource('cross', { type: 'geojson', data: empty });
   map.addLayer({ id: 'route-edge', type: 'line', source: 'route', layout: { 'line-cap': 'round', 'line-join': 'round' }, paint: { 'line-color': '#fff', 'line-width': 11 } });
   map.addLayer({ id: 'route', type: 'line', source: 'route', layout: { 'line-cap': 'round', 'line-join': 'round' }, paint: { 'line-color': '#1b4dff', 'line-width': 7 } });
-  map.addLayer({ id: 'cross', type: 'circle', source: 'cross', minzoom: 14, paint: { 'circle-radius': ['interpolate', ['linear'], ['zoom'], 14, 3, 17, 8], 'circle-color': '#fff', 'circle-stroke-color': '#111', 'circle-stroke-width': 2.5 } });
+  map.addLayer({ id: 'cross', type: 'circle', source: 'cross', minzoom: 14, paint: { 'circle-radius': ['interpolate', ['linear'], ['zoom'], 14, 3, 17, 8], 'circle-color': ['case', ['get', 'has'], '#1b4dff', '#fff'], 'circle-stroke-color': '#111', 'circle-stroke-width': 2.5 } });
   drawNodes(); drawRoute();
 });
 map.on('click', (e) => {
@@ -53,10 +54,10 @@ map.on('click', (e) => {
   if (!nav) pick({ p: [+e.lngLat.lng.toFixed(5), +e.lngLat.lat.toFixed(5)] });
 });
 
-const all = () => [...nodes.map((p) => ({ id: S.idOf(p), p })), ...pins];
-const drawNodes = () => map.getSource('cross')?.setData({ type: 'FeatureCollection', features: all().map((x) => ({ type: 'Feature', properties: { id: x.id }, geometry: { type: 'Point', coordinates: x.p } })) });
+const all = () => [...new Map([...nodes, ...extra].map((p) => ({ id: S.idOf(p), p })).concat(pins).map((x) => [x.id, x])).values()];
+const drawNodes = () => map.getSource('cross')?.setData({ type: 'FeatureCollection', features: all().map((x) => ({ type: 'Feature', properties: { id: x.id, has: !!(recs[x.id] || shared[x.id]) }, geometry: { type: 'Point', coordinates: x.p } })) });
 const drawRoute = () => map.getSource('route')?.setData(route ? { type: 'Feature', properties: {}, geometry: { type: 'LineString', coordinates: route.coords } } : { type: 'FeatureCollection', features: [] });
-fetch('data/crossings.json').then((r) => r.json()).then((d) => { nodes = d; drawNodes(); if (route) refreshCrossings(); }).catch(() => say('횡단보도 자료를 불러오지 못했어요.'));
+fetch('data/crossings.json').then((r) => r.json()).then((d) => { nodes = d; findExtra(); drawNodes(); if (route) refreshCrossings(); }).catch(() => say('횡단보도 자료를 불러오지 못했어요.'));
 
 const dot = (cls) => { const e = document.createElement('div'); e.className = cls; return e; };
 const meMark = new maplibregl.Marker({ element: dot('me') });
@@ -181,7 +182,7 @@ async function makeRoute(keepNav) {
   } catch { if (mine === busy) say('걷는 길을 찾지 못했어요. 잠시 뒤 다시 해 보세요.'); }
 }
 function refreshCrossings() {
-  route.cross = S.crossingsOn(route, nodes, pins, skip, force); render(); poll();
+  route.cross = S.crossingsOn(route, [...nodes, ...extra], pins, skip, force); render(); poll(); sync();
 }
 $('end').onclick = () => { stopNav(); busy++; route = to = from = null; toMark.remove(); fromMark.remove(); $('trip').hidden = true; drawRoute(); say(''); render(); };
 
@@ -209,7 +210,7 @@ function closePlace() { picked = null; pickMark.remove(); ping.remove(); $('plac
 const saveSets = () => { db.set('skip', [...skip]); db.set('force', [...force]); };
 function addPin(p) { const x = { id: S.idOf(p), p }; pins = [...pins.filter((y) => y.id !== x.id), x]; skip.delete(x.id); if (route) force.add(x.id); saveSets(); if (!db.set('pins', pins)) say('이 브라우저에는 저장할 수 없어요.'); drawNodes(); if (route) refreshCrossings(); pick({ ...x, cross: true }); }
 function act(a, id) {
-  const x = picked?.id === id ? picked : route?.cross.find((c) => c.id === id);
+  const x = picked?.id === id ? picked : route?.cross.find((c) => c.id === id) || (id && { id, p: pointOf(id), cross: true });
   if (a === 'to') setTo(picked.p);
   else if (a === 'from') setFrom(picked.p);
   else if (a === 'pin') addPin(picked.p);
@@ -228,15 +229,68 @@ function act(a, id) {
 document.addEventListener('touchstart', () => {}, { passive: true }); // iOS Safari는 이것이 있어야 :active(눌림 모양)를 그립니다
 document.addEventListener('click', (e) => { const b = e.target.closest('[data-a]'); if (b) act(b.dataset.a, b.dataset.id); });
 
-// ---------- 신호: 실시간 → 직접 잰 값 → 없음 ----------
+// ---------- 함께 쓰기 ----------
+// 받는 값은 약 1km 칸 단위로만 물어봅니다. 올리는 것은 "다른 사람과 함께 쓰기"를 켰을 때뿐입니다
+let shared = {}, extra = [];                   // {id: [기록]}, 다른 사람이 추가한 횡단보도 위치
+let out = db.get('out', []);                   // 아직 못 보낸 값
+const sent = new Set(db.get('sent', []));      // 내가 올린 횡단보도
+const tiles = {}, TILE_MS = 120e3;             // 칸: {t: 물어본 시각, rows}
+const pointOf = (id) => id.split(',').map(Number).reverse();
+const tileOf = (p) => Math.floor(p[1] * 100) + '_' + Math.floor(p[0] * 100); // worker/share.js와 같아야 합니다
+function findExtra() { const have = new Set(nodes.map(S.idOf)); extra = nodes.length ? Object.keys(shared).filter((id) => !have.has(id)).map(pointOf) : []; }
+function wantTiles() {
+  const w = new Set([...(route?.coords || []), ...Object.keys(recs).slice(0, 20).map(pointOf), ...(picked ? [picked.p] : []), ...(from || me ? [from || me] : [])].map(tileOf));
+  if (map.getZoom() >= 14) { const b = map.getBounds(); for (let y = b.getSouth(); y < b.getNorth() + 0.01; y += 0.01) for (let x = b.getWest(); x < b.getEast() + 0.01; x += 0.01) w.add(tileOf([Math.min(x, b.getEast()), Math.min(y, b.getNorth())])); }
+  return [...w].filter((k) => /^\d{4}_\d{5}$/.test(k));
+}
+async function sync() {
+  if (!SHARE || document.hidden) return;
+  flush();
+  const t0 = Date.now(), want = wantTiles().filter((k) => !(t0 - tiles[k]?.t < TILE_MS)).slice(0, 30);
+  if (!want.length) return;
+  for (const k of want) tiles[k] = { ...tiles[k], t: t0 };
+  try {
+    const r = await fetch(`${SHARE}?tiles=${want}`, { signal: AbortSignal.timeout(10e3) }); if (!r.ok) throw r.status;
+    const d = await r.json(), ahead = d.now - (t0 + Date.now()) / 2; // 서버 시계가 이 휴대폰보다 앞선 만큼
+    for (const k of want) tiles[k].rows = [];
+    for (const [id, u, anchor, green, red, cycErr] of d.rows) tiles[tileOf(pointOf(id))]?.rows?.push({ id, u, anchor: anchor - ahead, green, red, cycErr });
+    const before = Object.keys(shared).sort().join(); shared = {};
+    for (const k in tiles) for (const x of tiles[k].rows || []) (shared[x.id] ||= []).push(x);
+    if (before !== Object.keys(shared).sort().join()) { findExtra(); drawNodes(); if (route) refreshCrossings(); }
+  } catch { for (const k of want) tiles[k].t = t0 - TILE_MS + 30e3; } // 30초 뒤 다시. 그동안 받아 둔 값을 씁니다
+}
+setInterval(sync, 5000);
+function send(x) { out = [...out.filter((y) => y.id !== x.id), x]; db.set('out', out); return flush(); }
+let sending = false;
+async function flush() { // 모두 보냈으면 true
+  if (sending || !out.length) return !out.length;
+  sending = true;
+  try {
+    let dev = db.get('dev'); if (!dev) db.set('dev', (dev = crypto.randomUUID()));
+    while (out.length) {
+      const x = out[0], r = await fetch(SHARE, { method: 'POST', body: JSON.stringify({ ...x, dev, sent: Date.now() }), signal: AbortSignal.timeout(10e3) });
+      if (!r.ok && r.status !== 400) return false; // 나중에 다시 보냅니다. 400은 다시 보내도 거절되므로 버립니다
+      if (r.ok) { if (x.del) sent.delete(x.id); else sent.add(x.id); db.set('sent', [...sent]); }
+      out = out.filter((y) => y !== x); db.set('out', out);
+      const k = tileOf(pointOf(x.id)); if (tiles[k]) tiles[k].t = 0; // 바로 다시 받습니다
+      if (!r.ok) return false;
+    }
+    return true;
+  } catch { return false; } finally { sending = false; }
+}
+
+// ---------- 신호: 실시간 → 내가 확인한 값 → 여럿이 확인한 값 → 검증 전인 값 → 없음 ----------
 const live = {};    // id: {sig, sure, t}
 const dur = {};     // id: {green, red} 실시간 값이 바뀌는 순간에 배운 길이
 function signalOf(id, t) {
   const l = live[id], r = S.findRecord(recs[id], t), sig = S.fromRecord(r, t);
   // 실시간 값은 지금 색이 끝나는 시각만 알려 줍니다. 그 뒤는 배운 길이나 직접 잰 길이로 잇습니다
-  const len = dur[id]?.green && dur[id]?.red ? dur[id] : r && { green: r.green, red: r.red };
+  const a = S.agreed(shared[id], t);
+  const len = dur[id]?.green && dur[id]?.red ? dur[id] : r ? { green: r.green, red: r.red } : a && !a.weak && { green: a.sig.green, red: a.sig.red };
   if (l && t - l.t < 60e3 && (t < l.sig.end || len)) return { sig: { ...l.sig, ...len }, src: l.sure ? '실시간' : '실시간 · 방향 추정', weak: !l.sure };
-  if (!sig) return { none: recs[id]?.length ? '이 시간대는 아직 재지 않았어요' : '신호 정보가 없어요' };
+  const pub = a && !a.sig.stale && { sig: a.sig, weak: a.weak, src: a.clash ? '사람마다 잰 값이 달라요' : `${a.devs}명이 ${a.weak ? '잰 값 · 검증 전' : `확인 · 오차 ±${Math.ceil(a.sig.err)}초`}` };
+  if (pub && (!pub.weak || !sig || sig.stale) && !(sig?.verified && !sig.stale)) return pub;
+  if (!sig) return { none: a ? '잰 시각과 많이 달라서 다시 맞춰야 해요' : recs[id]?.length || shared[id] ? '이 시간대는 아직 재지 않았어요' : '신호 정보가 없어요' };
   if (sig.stale) return { none: '잰 시각과 많이 달라서 다시 맞춰야 해요' };
   const when = sig.days === 0 ? '오늘 잰 값' : sig.verified ? `다른 날 ${r.days}번 일치` : `${sig.days}일 전 잰 값 · 검증 전`;
   return { sig, src: sig.verified ? `${when} · 오차 ±${Math.ceil(sig.err)}초` : when, weak: !sig.verified };
@@ -331,9 +385,9 @@ function direct(x) {
   return tile(x, g.sig ? S.plan(g.sig, t, x.left, speed, pace.run) : { arrive: t + (x.left / speed) * 1000, state: null });
 }
 // 추가했거나 잰 횡단보도. id가 곧 "위도,경도"입니다
-const mine = () => [...new Set([...pins.map((x) => x.id), ...Object.keys(recs)])]
-  .map((id) => ({ id, p: id.split(',').map(Number).reverse(), cross: true }))
-  .map((x) => ({ ...x, far: from || me ? S.meters(from || me, x.p) : 0 })).filter((x) => x.far < 5000).sort((a, b) => a.far - b.far).slice(0, 5);
+const mine = () => [...new Set([...pins.map((x) => x.id), ...Object.keys(recs), ...(from || me ? Object.keys(shared) : [])])]
+  .map((id) => ({ id, p: pointOf(id), cross: true, own: !!recs[id] || pins.some((x) => x.id === id) }))
+  .map((x) => ({ ...x, far: from || me ? S.meters(from || me, x.p) : 0 })).filter((x) => x.far < (x.own ? 5000 : 500)).sort((a, b) => a.far - b.far).slice(0, 5);
 
 const marks = new Map();
 function drawMarks(list) {
@@ -390,6 +444,7 @@ function render() {
     if (next) { $('turnDist').textContent = dist(next.along - progress); $('turnText').textContent = next.text; }
   } else { $('turn').hidden = true; if (!picked) list = mine(); }
   $('mine').hidden = !!route || !!picked || !list.length;
+  if (!$('mine').hidden) $('mineTitle').textContent = list.every((x) => x.own) ? '내 신호등' : '가까운 신호등';
   if (!$('mine').hidden) put($('own'), list.map((x) => direct({ ...x, title: '횡단보도' })).join(''));
   drawMarks([...list, ...(picked?.cross && !list.some((x) => x.id === picked.id) ? [picked] : [])]);
 
@@ -411,6 +466,7 @@ function openMeasure(x) {
   target = x; const r = S.findRecord(recs[x.id], Date.now());
   draft = { taps: [], green: r?.green, red: r?.red };
   $('inG').value = r ? Math.round(r.green) : ''; $('inR').value = r ? Math.round(r.red) : '';
+  $('shareBox').hidden = !SHARE; $('share').checked = db.get('share', false);
   $('wipe').hidden = !recs[x.id]; $('since').textContent = r ? '바뀌는 순간에 한 번만 누르면 다시 맞춰져요.' : ''; $('measure').showModal();
 }
 const press = (on) => () => {
@@ -429,9 +485,16 @@ $('keep').onclick = () => {
   const r = S.save(recs[target.id], draft);
   if (!r) { $('since').textContent = draft.taps.length ? '초록불과 빨간불 길이가 모두 필요해요.' : '신호가 바뀌는 순간에 한 번은 눌러야 해요.'; return; }
   recs[target.id] = r; if (!db.set('recs', recs)) say('이 브라우저에는 저장할 수 없어서 창을 닫으면 사라져요.');
-  $('measure').close(); render();
+  $('measure').close(); drawNodes(); render();
+  if (!SHARE) return;
+  db.set('share', $('share').checked);
+  if ($('share').checked) { const { anchor, green, red, cycErr } = r.at(-1); send({ id: target.id, anchor, green, red, cyc: cycErr }).then((ok) => { say(ok ? '저장하고 공유했어요.' : '저장했어요. 공유는 연결되면 다시 보낼게요.'); sync(); }); }
 };
-$('wipe').onclick = () => { delete recs[target.id]; db.set('recs', recs); $('measure').close(); render(); };
+$('wipe').onclick = () => { // 공유한 값도 함께 지웁니다
+  const id = target.id; delete recs[id]; db.set('recs', recs); $('measure').close(); drawNodes(); render();
+  if (sent.has(id)) send({ id, del: true }).then((ok) => { say(ok ? '공유한 값도 지웠어요.' : '공유한 값은 연결되면 지울게요.'); sync(); });
+  else { out = out.filter((x) => x.id !== id); db.set('out', out); }
+};
 
 $('opt').onclick = () => { $('key').value = opt.key; $('proxy').value = opt.proxy; $('settings').showModal(); };
 $('saveOpt').onclick = () => {
