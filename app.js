@@ -87,17 +87,23 @@ async function get(url, body) {
 
 // ---------- 위치 ----------
 let watching = null;
-const WEAK = '위치 신호가 약해요. 마지막 위치로 계산하고 있어요.';
+const DENIED = '위치 권한이 꺼져 있어요. ' + (/iPhone|iPad/.test(navigator.userAgent)
+  ? '아이폰 설정 → 개인정보 보호 및 보안 → 위치 서비스 → Safari 웹사이트를 “앱을 사용하는 동안”으로 바꾸고 새로고침하세요.'
+  : '주소창 왼쪽 아이콘 → 권한에서 위치를 허용하고 새로고침하세요.') + ' 지도를 눌러 출발지를 골라도 돼요.';
 const lift = () => (innerWidth < 800 ? [0, -$('sheet').offsetHeight / 2 + 30] : [200, 0]); // 시트에 가리지 않는 가운데
 function locate() {
   setFollow(true);
-  if (me) return map.easeTo({ center: me, zoom: Math.max(map.getZoom(), 16), duration: 300, offset: lift() });
+  if (me) {
+    map.easeTo({ center: me, zoom: Math.max(map.getZoom(), 16), duration: 300, offset: lift() });
+    if (watching != null) return; // 권한이 꺼져 추적이 멈췄다면 아래에서 다시 시작합니다
+  }
   if (!navigator.geolocation) return say('이 브라우저에서는 위치를 쓸 수 없어요. 지도를 눌러 출발지를 고르세요.');
+  // 누를 때마다 지금 상태를 보여 줍니다. 아무 변화가 없으면 버튼이 고장 난 것처럼 보입니다
+  $('sheet').scrollTop = 0; say('위치를 찾고 있어요… 권한을 물으면 허용해 주세요.');
   if (watching != null) return;
   watching = navigator.geolocation.watchPosition(onFix, (e) => {
-    if (me && e.code !== 1) return say(WEAK); // 잠깐 끊긴 것이면 계속 지켜보다가 잡히는 대로 다시 계산합니다
-    navigator.geolocation.clearWatch(watching); watching = null; setFollow(false);
-    say('위치를 가져오지 못했어요. 위치 권한을 허용하거나, 지도를 눌러 출발지를 고르세요.');
+    if (e.code !== 1) return say(me ? '위치 신호가 약해요. 마지막 위치로 계산하고 있어요.' : '위치가 아직 안 잡혀요. 계속 찾고 있으니 창가나 바깥에서 기다려 보세요.'); // 끊겨도 계속 지켜봅니다
+    navigator.geolocation.clearWatch(watching); watching = null; setFollow(false); say(DENIED);
   }, { enableHighAccuracy: true, maximumAge: 2000, timeout: 20e3 });
 }
 function setFollow(v) { follow = v; $('locate').classList.toggle('on', v); }
@@ -106,7 +112,7 @@ $('locate').onclick = locate;
 function onFix({ coords: c, timestamp }) {
   const first = !me; me = [c.longitude, c.latitude];
   meMark.setLngLat(me).addTo(map);
-  if ($('msg').textContent === WEAK) say('');
+  if ($('msg').textContent.startsWith('위치')) say('');
   render(); if (first) keepAwake();
   if (follow) { // 멀리 있으면 바로 옮깁니다. 애니메이션은 다음 위치 신호에 끊겨 확대가 덜 된 채 멈출 수 있습니다
     const far = first || map.getZoom() < 15;

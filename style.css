@@ -27,7 +27,9 @@ body.nav #search,body.nav #found{display:none}
 #locate.on{color:var(--route)}
 
 #sheet{position:fixed;z-index:2;left:0;right:0;bottom:0;max-height:58%;overflow:auto;overscroll-behavior:contain;padding:16px 16px max(12px,env(safe-area-inset-bottom));background:#fff;border-radius:20px 20px 0 0;box-shadow:0 -2px 18px #0002}
-body[data-view=list] #sheet{max-height:calc(100% - 96px)}
+/* 검색창과 시트 사이에 위치 버튼 자리를 남깁니다 */
+body[data-view=list] #sheet:has(#trip:not([hidden])){max-height:calc(100% - 128px - max(12px,env(safe-area-inset-top)))}
+body[data-view=list].nav #sheet:has(#trip:not([hidden])){max-height:calc(100% - 170px - max(12px,env(safe-area-inset-top)))}
 #msg:not(:empty){margin-bottom:10px;font-weight:600}
 #safe,.hint,#more{color:var(--sub);font-size:14px}
 #safe{margin-top:10px}
