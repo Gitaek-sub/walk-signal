@@ -237,3 +237,19 @@ export function crossingsOn(route, nodes, pins = [], skip = new Set(), force = n
   return hit.sort((a, b) => a.along - b.along);
 }
 export const idOf = (p) => p[1].toFixed(5) + ',' + p[0].toFixed(5);
+
+// ---------- 검색 자동완성 ----------
+// Photon 응답 → [{name, sub, p}]. 장소 → 도로 → 버스정류장 순서.
+// 같은 역은 승강장·출입구별로, 같은 도로는 구간별로 여러 번 나오므로 하나로 묶습니다 (장소·정류장 400m, 도로는 같은 도시)
+export function places(json, q = '', max = 6) {
+  const out = [];
+  for (const { properties: a, geometry: g } of json.features || []) {
+    if (a.countrycode !== 'KR' || !a.name) continue;
+    const rank = a.osm_value === 'bus_stop' ? 2 : a.osm_key === 'highway' ? 1 : 0;
+    if (out.some((x) => x.name === a.name && (rank === 1 && x.rank === 1 ? x.city === a.city : meters(x.p, g.coordinates) < 400))) continue;
+    const kind = rank === 2 ? '버스정류장' : rank === 1 ? '도로' : /^(station|stop|halt)$/.test(a.osm_value) ? '역' : '';
+    out.push({ name: a.name, rank, city: a.city, p: g.coordinates, sub: [kind, [...new Set([a.state, a.city, a.district, a.street])].filter(Boolean).join(' ')].filter(Boolean).join(' · ') });
+  }
+  const order = (x) => (x.name === q ? -1 : x.rank); // 입력과 이름이 똑같으면 종류와 관계없이 맨 위
+  return out.sort((a, b) => order(a) - order(b)).slice(0, max);
+}

@@ -2,7 +2,7 @@
 
 걸어서 횡단보도에 **도착할 때** 무슨 불일지 계산해서, 걸어가면 되는지 빨리 걸어야 하는지 뛰어야 하는지 알려 주는 도보 길안내 웹앱이에요. 설치나 빌드 없이 GitHub Pages에서 정적 파일로 돌아가요.
 
-- 목적지 검색, 도보 경로, 회전 안내, 현재 위치 추적, 경로를 벗어나면 다시 찾기
+- 목적지 검색(입력하는 동안 자동완성), 도보 경로, 회전 안내, 현재 위치 추적, 경로를 벗어나면 다시 찾기
 - 횡단보도마다 지금 색과 남은 시간, 도착할 때의 색을 보여 줘요
 - 가장 가까운 횡단보도는 **걸어가세요 / 빨리 걸으세요 / 뛰세요 / 뛰어도 못 잡아요 / 천천히 걸어도 돼요** 중 하나로 알려 줘요. 걷는 동안 현재 위치로 계속 다시 계산해요(화면이 켜져 있을 때)
 - 지도 위 타이머와 타일 목록, 두 가지로 볼 수 있어요
@@ -99,4 +99,4 @@
 
 ## 사용한 무료 서비스
 
-지도 [OpenFreeMap](https://openfreemap.org), 경로 [Valhalla(FOSSGIS)](https://valhalla1.openstreetmap.de), 검색 [Nominatim](https://nominatim.org), 데이터 © OpenStreetMap contributors(ODbL). 모두 키가 없는 공용 서버라 개인 용도에 알맞아요. 쓰는 사람이 많아지면 자체 서버나 유료 서비스로 바꿔야 해요.
+지도 [OpenFreeMap](https://openfreemap.org), 경로 [Valhalla(FOSSGIS)](https://valhalla1.openstreetmap.de), 검색 [Nominatim](https://nominatim.org), 자동완성 [Photon](https://photon.komoot.io), 데이터 © OpenStreetMap contributors(ODbL). 모두 키가 없는 공용 서버라 개인 용도에 알맞아요. 쓰는 사람이 많아지면 자체 서버나 유료 서비스로 바꿔야 해요.

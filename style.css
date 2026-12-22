@@ -7,6 +7,9 @@ h1,h2,p,ol,ul{margin:0;padding:0;list-style:none}
 button,input{font:inherit;color:inherit}
 button{min-height:44px;padding:0 16px;border:0;border-radius:12px;background:var(--soft);font-weight:700;cursor:pointer}
 button.dark{background:var(--ink);color:#fff}
+button{transition:scale .12s,filter .12s;touch-action:manipulation;-webkit-tap-highlight-color:transparent;-webkit-user-select:none;user-select:none}
+button:active{scale:.94;filter:brightness(.82)}
+#found button:active,.sig:active{scale:none} /* .sig는 지도가 transform으로 옮기므로 크기를 바꾸면 자리가 튑니다 */
 button:focus-visible,input:focus-visible{outline:3px solid var(--route);outline-offset:2px}
 svg{width:24px;height:24px;fill:none;stroke:currentColor;stroke-width:2;stroke-linecap:round;display:block}
 #map{position:fixed!important;inset:0}
@@ -16,7 +19,7 @@ svg{width:24px;height:24px;fill:none;stroke:currentColor;stroke-width:2;stroke-l
 #q{flex:1;height:54px;padding:0 0 0 18px;border:0;background:none;font-size:18px;font-weight:600;outline-offset:-3px;border-radius:16px}
 #q::placeholder{color:var(--sub);opacity:1}
 #opt{height:54px;background:none}
-#found{margin-top:8px;background:#fff;border-radius:16px;box-shadow:0 2px 14px #0003;overflow:hidden}
+#found{margin-top:8px;background:#fff;border-radius:16px;box-shadow:0 2px 14px #0003;max-height:50vh;overflow:auto}
 #found button{display:block;width:100%;padding:12px 18px;border-radius:0;background:none;text-align:left;border-bottom:1px solid var(--line)}
 #found small{display:block;color:var(--sub);font-weight:500;font-size:14px}
 #turn{display:flex;align-items:center;gap:14px;padding:16px 18px;border-radius:16px;background:var(--ink);color:#fff;font-size:20px;font-weight:700;line-height:1.3}
@@ -64,6 +67,15 @@ body[data-view=map] #tiles .tile:not(:first-child){display:none}
 .sig.go{background:var(--go)}.sig.stop{background:var(--stop)}
 .sig.weak{background:#fff;border-style:dashed;border-color:currentColor}.sig.weak.go{color:var(--go)}.sig.weak.stop{color:var(--stop)}
 .me{width:22px;height:22px;border:4px solid #fff;border-radius:50%;background:var(--route);box-shadow:0 0 0 1px #0003,0 2px 8px #0006}
+/* 지도에서 누른 자리 */
+.ping{width:0;height:0;pointer-events:none}
+.ping::before,.ping.keep::after{content:"";position:absolute;left:-28px;top:-28px;width:56px;height:56px;border-radius:50%}
+.ping::before{background:#1b4dff59;animation:ripple .55s ease-out both}
+.ping.keep::after{left:-20px;top:-20px;width:40px;height:40px;border:4px solid var(--route)}
+.maplibregl-marker svg{animation:drop .32s cubic-bezier(.3,1.5,.5,1) both;transform-origin:50% 100%}
+@keyframes ripple{from{transform:scale(.15);opacity:1}to{transform:scale(1.5);opacity:0}}
+@keyframes drop{from{transform:translateY(-34px) scale(.7);opacity:0}}
+@media(prefers-reduced-motion:reduce){.ping::before,.maplibregl-marker svg{animation-duration:.01s}button{transition:none}}
 #place .row button{flex:1 1 40%}
 #place h2,#mine h2{font-size:20px;font-weight:800}
 #own{display:grid;gap:10px;margin-top:10px}

@@ -148,3 +148,11 @@ test('차도 중심선 안내: 곧게 지나는 교차로의 옆 횡단보도는
   const half = { ...mk([[127, 37.5], on, [127 + 100 * dx, 37.5 + 80 * dy]]), uses: ['pedestrian_crossing', 'road'] };
   assert.deepEqual(S.crossingsOn(half, [on]).map((h) => h.guess), [true]);
 });
+
+test('자동완성: 가까운 같은 이름은 하나로, 다른 나라는 빼고, 버스정류장은 뒤로', () => {
+  const f = (name, lon, osm_value = 'cafe', countrycode = 'KR', osm_key) => ({ properties: { name, osm_value, osm_key, countrycode, city: '서울특별시', district: '가동' }, geometry: { coordinates: [lon, 37.5] } });
+  const r = S.places({ features: [f('역', 127, 'bus_stop'), f('가', 127, 'station'), f('가', 127.001, 'stop'), f('가', 127.1), f('나', 127, 'cafe', 'JP'), f('길', 127, 'primary', 'KR', 'highway'), f('길', 127.2, 'primary', 'KR', 'highway')] });
+  assert.deepEqual(r.map((x) => [x.name, x.p[0]]), [['가', 127], ['가', 127.1], ['길', 127], ['역', 127]]);
+  assert.equal(S.places({ features: [f('가나', 127), f('가', 127, 'bus_stop')] }, '가')[0].name, '가');
+  assert.equal(r[0].sub, '역 · 서울특별시 가동'); assert.deepEqual(S.places({}), []);
+});

@@ -60,11 +60,16 @@ fetch('data/crossings.json').then((r) => r.json()).then((d) => { nodes = d; draw
 
 const dot = (cls) => { const e = document.createElement('div'); e.className = cls; return e; };
 const meMark = new maplibregl.Marker({ element: dot('me') });
+const pickMark = new maplibregl.Marker({ color: '#111' }), ping = new maplibregl.Marker({ element: dot('ping') });
 const toMark = new maplibregl.Marker({ color: '#111' }), fromMark = new maplibregl.Marker({ color: '#1b4dff', scale: 0.8 });
 
 // ---------- 검색 (Nominatim: 자동완성 금지 정책이라 확인을 눌렀을 때만 부릅니다) ----------
+function showPlaces(list) {
+  $('found').innerHTML = list.map((x) => `<li><button type="button">${esc(x.name)}<small>${esc(x.sub)}</small></button></li>`).join('');
+  $('found').querySelectorAll('button').forEach((b, i) => (b.onclick = () => { stopSuggest(); $('found').innerHTML = ''; $('q').value = list[i].name; say(''); setTo(list[i].p); }));
+}
 $('search').onsubmit = async (e) => {
-  e.preventDefault(); $('q').blur();
+  e.preventDefault(); $('q').blur(); stopSuggest();
   const q = $('q').value.trim(); if (!q) return;
   say('찾고 있어요…');
   try {
@@ -72,13 +77,30 @@ $('search').onsubmit = async (e) => {
     if (map.getZoom() > 9) u.set('viewbox', [c[0] - 0.3, c[1] + 0.3, c[0] + 0.3, c[1] - 0.3].map((v) => v.toFixed(1)).join());
     const r = await get('https://nominatim.openstreetmap.org/search?' + u);
     say(r.length ? '' : '찾는 곳이 없어요. 다른 이름으로 찾거나 지도를 눌러 고르세요.');
-    $('found').innerHTML = r.map((x) => `<li><button type="button">${esc(x.name || x.display_name.split(',')[0])}<small>${esc(x.display_name.split(', ').slice(1, -2).reverse().join(' '))}</small></button></li>`).join('');
-    [...$('found').querySelectorAll('button')].forEach((b, i) => (b.onclick = () => {
-      $('found').innerHTML = ''; $('q').value = r[i].name || q; setTo([+r[i].lon, +r[i].lat]);
-    }));
+    showPlaces(r.map((x) => ({ name: x.name || x.display_name.split(',')[0], sub: x.display_name.split(', ').slice(1, -2).reverse().join(' '), p: [+x.lon, +x.lat] })));
   } catch { say('검색 서버가 응답하지 않아요. 잠시 뒤 다시 하거나 지도를 눌러 고르세요.'); }
 };
-$('q').oninput = () => { $('found').innerHTML = ''; };
+// 자동완성 (Photon: 입력 중 검색을 허용하는 공용 서버). 입력이 멈추면 부르고, 늦게 온 이전 답은 버립니다
+let typing = 0, wait = null;
+const known = new Map();
+const stopSuggest = () => { typing++; clearTimeout(wait); };
+$('q').oninput = () => {
+  stopSuggest(); $('found').innerHTML = '';
+  const q = $('q').value.trim(), n = typing; if (q.length < 2) return;
+  if (known.has(q)) return showPlaces(known.get(q));
+  wait = setTimeout(async () => {
+    const [lon, lat] = me || from || map.getCenter().toArray(), u = new URLSearchParams({ q, limit: 15, bbox: '124.5,33,131,38.7' });
+    if (me || from || map.getZoom() > 9) { u.set('lon', lon.toFixed(1)); u.set('lat', lat.toFixed(1)); } // 대략적인 위치만 보냅니다
+    const r = await get('https://photon.komoot.io/api/?' + u).then((d) => S.places(d, q)).catch(() => null); // 실패해도 확인을 눌러 검색할 수 있습니다
+    if (r) known.set(q, r);
+    if (r && n === typing) showPlaces(r);
+  }, 300);
+};
+$('search').onkeydown = $('found').onkeydown = (e) => { // 위아래 화살표로 고르기
+  if (e.isComposing || !/^Arrow(Up|Down)$/.test(e.key)) return;
+  const list = [$('q'), ...$('found').querySelectorAll('button')], i = list.indexOf(document.activeElement);
+  if (i >= 0 && list.length > 1) { e.preventDefault(); list[Math.max(0, Math.min(list.length - 1, i + (e.key === 'ArrowDown' ? 1 : -1)))].focus(); }
+};
 async function get(url, body) {
   const r = await fetch(url, { signal: AbortSignal.timeout(15e3), ...(body && { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body) }) });
   if (!r.ok) throw new Error(r.status);
@@ -87,9 +109,11 @@ async function get(url, body) {
 
 // ---------- 위치 ----------
 let watching = null;
-const DENIED = '위치 권한이 꺼져 있어요. ' + (/iPhone|iPad/.test(navigator.userAgent)
-  ? '아이폰 설정 → 개인정보 보호 및 보안 → 위치 서비스 → Safari 웹사이트를 “앱을 사용하는 동안”으로 바꾸고 새로고침하세요.'
-  : '주소창 왼쪽 아이콘 → 권한에서 위치를 허용하고 새로고침하세요.') + ' 지도를 눌러 출발지를 골라도 돼요.';
+// 거부된 상태에서는 브라우저가 권한 창을 다시 띄우지 않으므로, 어디서 켜는지 환경별로 알려 줍니다
+const UA = navigator.userAgent;
+const DENIED = (/KAKAOTALK|NAVER\(|Instagram|FBA[NV]|; wv\)|Claude\//.test(UA) ? '위치를 이 앱 안의 창에서는 쓸 수 없어요. 사파리나 크롬에서 이 주소를 직접 열어 주세요.'
+  : '위치 권한이 꺼져 있어서 권한 창이 뜨지 않아요. ' + (/iPhone|iPad/.test(UA) ? '아이폰 설정 → 개인정보 보호 및 보안 → 위치 서비스 → 사용 중인 브라우저를 “앱을 사용하는 동안”으로 바꾸고 새로고침하세요.'
+  : '주소창 왼쪽 아이콘에서 위치를 허용하고 새로고침하세요.' + (/Macintosh/.test(UA) ? ' 맥은 시스템 설정 → 개인정보 보호 및 보안 → 위치 서비스에서 브라우저도 켜야 해요.' : ''))) + ' 지도에서 지금 있는 곳을 누르고 ‘출발지로’를 골라도 돼요.';
 const lift = () => (innerWidth < 800 ? [0, -$('sheet').offsetHeight / 2 + 30] : [200, 0]); // 시트에 가리지 않는 가운데
 function locate() {
   setFollow(true);
@@ -176,8 +200,12 @@ const size = () => document.documentElement.style.setProperty('--sheet', $('shee
 new ResizeObserver(size).observe($('sheet'));
 
 // ---------- 지도에서 고른 곳 ----------
-function pick(x) { picked = x; $('found').innerHTML = ''; map.panTo(x.p, { offset: lift() }); render(); poll(); }
-function closePlace() { picked = null; $('place').hidden = true; }
+function pick(x) {
+  // 누른 자리에 물결이 퍼지고, 빈 곳이면 핀이 꽂히고 횡단보도면 테두리가 남습니다
+  ping.getElement().classList.toggle('keep', !!x.cross); ping.setLngLat(x.p).addTo(map);
+  if (x.cross) pickMark.remove(); else pickMark.setLngLat(x.p).addTo(map);
+  stopSuggest(); picked = x; $('found').innerHTML = ''; map.panTo(x.p, { offset: lift() }); render(); poll(); }
+function closePlace() { picked = null; pickMark.remove(); ping.remove(); $('place').hidden = true; }
 const saveSets = () => { db.set('skip', [...skip]); db.set('force', [...force]); };
 function addPin(p) { const x = { id: S.idOf(p), p }; pins = [...pins.filter((y) => y.id !== x.id), x]; skip.delete(x.id); if (route) force.add(x.id); saveSets(); if (!db.set('pins', pins)) say('이 브라우저에는 저장할 수 없어요.'); drawNodes(); if (route) refreshCrossings(); pick({ ...x, cross: true }); }
 function act(a, id) {
@@ -197,6 +225,8 @@ function act(a, id) {
   }
   render();
 }
+document.addEventListener('touchstart', () => {}, { passive: true }); // iOS Safari는 이것이 있어야 :active(눌림 모양)를 그립니다
+document.addEventListener('click', (e) => { if (e.target.closest('button,.maplibregl-canvas')) navigator.vibrate?.(10); }); // 안드로이드 진동
 document.addEventListener('click', (e) => { const b = e.target.closest('[data-a]'); if (b) act(b.dataset.a, b.dataset.id); });
 
 // ---------- 신호: 실시간 → 직접 잰 값 → 없음 ----------
@@ -295,8 +325,8 @@ function tile(x, p, extra = '') {
 // 경로 없이 횡단보도 하나만 볼 때: 직선거리의 1.2배를 걷는다고 봅니다
 // ponytail: 실제 길과 다를 수 있어 화면에 '직선거리 기준'이라고 적습니다. 보행로 자료가 좋은 경로 API로 바꾸면 없앨 수 있습니다
 function direct(x) {
-  if (!me) return tile(x);
-  x = { ...x, left: S.meters(me, x.p) * 1.2, direct: true };
+  const here = from || me; if (!here) return tile(x);
+  x = { ...x, left: S.meters(here, x.p) * 1.2, direct: true };
   if (x.left > 5000) return tile(x);
   const t = Date.now(), g = signalOf(x.id, t);
   return tile(x, g.sig ? S.plan(g.sig, t, x.left, speed, pace.run) : { arrive: t + (x.left / speed) * 1000, state: null });
@@ -304,7 +334,7 @@ function direct(x) {
 // 추가했거나 잰 횡단보도. id가 곧 "위도,경도"입니다
 const mine = () => [...new Set([...pins.map((x) => x.id), ...Object.keys(recs)])]
   .map((id) => ({ id, p: id.split(',').map(Number).reverse(), cross: true }))
-  .map((x) => ({ ...x, far: me ? S.meters(me, x.p) : 0 })).filter((x) => x.far < 5000).sort((a, b) => a.far - b.far).slice(0, 5);
+  .map((x) => ({ ...x, far: from || me ? S.meters(from || me, x.p) : 0 })).filter((x) => x.far < 5000).sort((a, b) => a.far - b.far).slice(0, 5);
 
 const marks = new Map();
 function drawMarks(list) {
