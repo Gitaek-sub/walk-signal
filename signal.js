@@ -22,7 +22,7 @@ export function paces(sex, cm) {
 // 지금 어떻게 가면 되는지: go 건널 수 있음 / hold 앞에서 기다림 / walk 걷기 / fast 빨리 걷기 / run 뛰기 / miss 뛰어도 못 잡음 / slow 서두를 필요 없음
 export function advise(p, left, pace) {
   if (!p.state) return null;
-  if (left < 15) return p.wait === 0 ? 'go' : 'hold';
+  if (left < 15) return p.wait === 0 && p.open ? 'go' : 'hold'; // 도착할 때 초록불이어도 지금 빨간불이면 기다립니다
   if (p.wait === 0) return 'walk';
   if (p.wait != null && p.wait <= SHORT_WAIT) return 'slow';
   if (!p.hurry || p.hurry > pace.run) return 'miss';
@@ -43,18 +43,20 @@ export function stateAt(sig, t) {
 }
 
 // from에 출발해 dist를 speed로 걸을 때 도착 시점의 신호와, max 이하로 서두르면 잡을 수 있는 초록불(hurry = 필요한 최소 속도)
+// open = 지금 켜진 초록불이 도착할 때까지 이어짐, next = 지금부터 다음 초록불이 켜질 때까지(초)
 export function plan(sig, from, dist, speed, max) {
   const arrive = from + (dist / speed) * 1000, s = stateAt(sig, arrive);
   if (!s) return { arrive, state: null, wait: null };
-  const slack = sig.err || 0;
+  const slack = sig.err || 0, now = stateAt(sig, from);
+  const open = now.on && from + now.left * 1000 > arrive, next = now.on ? (sig.red ? now.left + sig.red : null) : now.left;
   const need = Math.min(NEED, (sig.green || NEED * 2) / 2);
   const ok = (t) => { const x = stateAt(sig, t); return x?.on && x.left >= need + slack; };
-  if (ok(arrive)) return { arrive, state: s, wait: 0 };
+  if (ok(arrive)) return { arrive, state: s, wait: 0, open, next };
   const wait = s.on ? (sig.red ? s.left + sig.red : null) : s.left;
   let hurry = null;
   for (let t = arrive - 1000; dist / ((t - from) / 1000) <= max && t > from; t -= 1000)
     if (ok(t)) { hurry = dist / ((t - from) / 1000); break; }
-  return { arrive, state: s, wait, hurry };
+  return { arrive, state: s, wait, hurry, open, next };
 }
 
 // ---------- 직접 잰 신호 ----------
@@ -268,9 +270,10 @@ export const idOf = (p) => p[1].toFixed(5) + ',' + p[0].toFixed(5);
 
 // 두 자료의 횡단보도 위치를 합칩니다. more의 점은 base의 점이 약 20m 안에 없을 때만 더합니다
 export function join(base, more) {
-  const cell = (p, dx = 0, dy = 0) => `${Math.round(p[0] / 2e-4) + dx},${Math.round(p[1] / 2e-4) + dy}`, near = new Set();
-  if (more.length) for (const p of base) for (const dx of [-1, 0, 1]) for (const dy of [-1, 0, 1]) near.add(cell(p, dx, dy));
-  return [...base, ...more.filter((p) => !near.has(cell(p))).map((p) => [p[0], p[1]])];
+  const cell = (p, dx = 0, dy = 0) => `${Math.floor(p[0] / 3e-4) + dx},${Math.floor(p[1] / 3e-4) + dy}`, grid = new Map(); // 한 칸 약 26 × 33m: 이웃 칸까지 보면 20m 안의 점이 모두 있습니다
+  if (more.length) for (const p of base) grid.set(cell(p), [...(grid.get(cell(p)) || []), p]);
+  const near = (p) => [-1, 0, 1].some((dx) => [-1, 0, 1].some((dy) => grid.get(cell(p, dx, dy))?.some((q) => meters(p, q) <= 20)));
+  return [...base, ...more.filter((p) => !near(p)).map((p) => [p[0], p[1]])];
 }
 
 // ---------- 검색 자동완성 ----------

@@ -227,4 +227,15 @@ test('TMAP 장소·주소: 보행자 입구 좌표를 먼저 쓰고, 빈 응답�
 test('횡단보도 자료 합치기: 20m 안에 이미 있으면 더하지 않는다', () => {
   assert.deepEqual(S.join([[127, 37]], [[127.0001, 37.0001, 30, 100], [127.001, 37, 25, 90], [127.002, 37]]), [[127, 37], [127.001, 37], [127.002, 37]]);
   assert.deepEqual(S.join([[127, 37]], []), [[127, 37]]);
+  assert.equal(S.join([[127, 37]], [[127, 37.00027]]).length, 2); // 30m 떨어진 횡단보도는 다른 곳
+  assert.equal(S.join([[127.00019, 37]], [[127.00021, 37]]).length, 1); // 칸이 갈려도 2m 거리면 같은 곳
+});
+
+test('횡단보도 앞: 지금 빨간불이거나 도착 전에 초록불이 끝나면 건너라고 하지 않는다', () => {
+  const m = S.paces('m', 172), at = (on, sec, left) => { const p = S.plan({ on, end: T + sec * 1e3, green: 25, red: 65 }, T, left, m.walk, m.run); return [S.advise(p, left, m), Math.round(p.next)]; };
+  assert.deepEqual(at(false, 3, 10), ['hold', 3]);    // 10m 앞, 3초 뒤 초록불: 도착하면 초록불이지만 지금은 빨간불
+  assert.deepEqual(at(true, 11, 14), ['hold', 76]);   // 14m 앞, 초록불 11초: 닿을 때쯤 끝남
+  assert.deepEqual(at(true, 22, 14), ['go', 87]);     // 14m 앞, 초록불 22초
+  assert.deepEqual(at(true, 24, 0), ['go', 89]);      // 정지선, 막 켜진 초록불
+  assert.deepEqual(at(false, 1, 0), ['hold', 1]);     // 정지선, 아직 빨간불
 });
