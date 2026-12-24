@@ -238,14 +238,17 @@ export function crossingsOn(route, nodes, pins = [], skip = new Set(), force = n
   const { coords, cum, uses, names } = route, found = [];
   const lons = coords.map((c) => c[0]), lats = coords.map((c) => c[1]), m = 1e-3;
   const box = [Math.min(...lons) - m, Math.min(...lats) - m, Math.max(...lons) + m, Math.max(...lats) + m];
-  const add = (id, p, mine, over) => { // over: 공공데이터에 적힌, 건너는 도로 이름. OSM 점은 undefined
+  const add = (id, p, mine, over) => { // over: 공공데이터에 적힌, 건너는 도로 이름(글자) 또는 건너는 방향(각도). OSM 점은 undefined
     if (p[0] < box[0] || p[0] > box[2] || p[1] < box[1] || p[1] > box[3]) return;
     const q = project(coords, cum, p); if (q.d > (force.has(id) ? 80 : 30)) return; // 직접 지정한 곳은 넓은 도로를 고려해 더 멀어도 받습니다
     // 점의 바로 앞뒤 구간이 보행로인지 봅니다
-    const segs = q.d > 5 ? [] : [q.i - 1, q.i, q.i + 1].filter((i) => i >= 0 && i < coords.length - 1 && cum[i] <= q.along + 1 && cum[i + 1] >= q.along - 1);
-    const foot = segs.filter((i) => (over === undefined ? ON_FOOT.has(uses[i]) : uses[i] === 'pedestrian_crossing')); // 공공데이터는 10m쯤 어긋나므로 횡단보도 구간 위일 때만 확실하다고 봅니다
+    const along = (i) => { const t = angle(bearing(coords[i], coords[i + 1]), over); return Math.min(t, 180 - t) <= 30; }, known = typeof over === 'number'; // 걷는 쪽과 건너는 쪽이 나란한지
+    const segs = q.d > (known ? 15 : 5) ? [] : [q.i - 1, q.i, q.i + 1].filter((i) => i >= 0 && i < coords.length - 1 && cum[i] <= q.along + 1 && cum[i + 1] >= q.along - 1);
+    const foot = segs.filter((i) => (over === undefined ? ON_FOOT.has(uses[i]) : uses[i] === 'pedestrian_crossing' && (!known || along(i)))); // 공공데이터는 10m쯤 어긋나므로 횡단보도 구간 위일 때만 확실하다고 봅니다. 방향까지 맞으면 15m까지 받습니다
     const i = foot[0] ?? q.i;
-    const walked = names?.[q.i]?.replace(/\s/g, ''), aside = over === undefined || (!!over && !!walked && over !== walked); // 걷는 길 자체를 가로지르는 횡단보도는 건널 곳이 아닙니다
+    // 걷는 길 자체를 가로지르는 횡단보도는 건널 곳이 아닙니다. 방향을 알면 걷는 쪽과 나란한지, 이름만 알면 걷는 길과 다른 도로인지 봅니다
+    const walked = names?.[q.i]?.replace(/\s/g, '');
+    const aside = over === undefined || (known ? along(q.i) : !!over && !!walked && over !== walked);
     found.push({ id, p: [p[0], p[1]], along: q.along, d: q.d, road: !ON_FOOT.has(uses[q.i]), aside, pub: over !== undefined, mine, foot: foot.length > 0, part: foot.length < segs.length, walk: foot.length ? bearing(coords[i], coords[i + 1]) : null });
   };
   pins.forEach((x) => add(x.id, x.p, true));
@@ -257,7 +260,7 @@ export function crossingsOn(route, nodes, pins = [], skip = new Set(), force = n
   // 중앙분리대가 있는 도로는 한 횡단보도가 점 두 개로 나뉘어 있습니다. 같은 방향으로 이어지면 하나로 봅니다
   for (let i = hit.length - 1; i > 0; i--) {
     const x = hit[i], y = hit[i - 1];
-    if (!x.mine && !y.mine && x.foot && y.foot && x.along - y.along < 25 && angle(x.walk, y.walk) < 30) hit.splice(i, 1);
+    if (!x.mine && !y.mine && x.foot && y.foot && x.along - y.along < 25 && angle(x.walk, y.walk) < 30) hit.splice(x.d + 5 < y.d ? i - 1 : i, 1); // 나란한 횡단보도가 둘이면 훨씬 가까운 쪽
   }
   const side = found.filter((x) => !x.foot && x.road && x.aside && x.d > 5 && !skip.has(x.id) && straight(x.along)
     && !found.some((y) => y.d <= 5 && Math.abs(y.along - x.along) < 6)).sort((a, b) => a.d - b.d);
@@ -272,12 +275,12 @@ export function crossingsOn(route, nodes, pins = [], skip = new Set(), force = n
 export const idOf = (p) => p[1].toFixed(5) + ',' + p[0].toFixed(5);
 
 // 두 자료의 횡단보도 위치를 합칩니다. more의 점은 base의 점이 약 20m 안에 없을 때만 더합니다
-// 더한 점은 [경도, 위도, 건너는 도로 이름]입니다. 이름이 있는지로 공공데이터인지 구분합니다
+// 더한 점은 [경도, 위도, 건너는 도로 이름 또는 방향]입니다. 셋째 값이 있는지로 공공데이터인지 구분합니다
 export function join(base, more) {
   const cell = (p, dx = 0, dy = 0) => `${Math.floor(p[0] / 3e-4) + dx},${Math.floor(p[1] / 3e-4) + dy}`, grid = new Map(); // 한 칸 약 26 × 33m: 이웃 칸까지 보면 20m 안의 점이 모두 있습니다
   if (more.length) for (const p of base) grid.set(cell(p), [...(grid.get(cell(p)) || []), p]);
   const near = (p) => [-1, 0, 1].some((dx) => [-1, 0, 1].some((dy) => grid.get(cell(p, dx, dy))?.some((q) => meters(p, q) <= 20)));
-  return [...base, ...more.filter((p) => !near(p)).map((p) => [p[0], p[1], p[2] || ''])];
+  return [...base, ...more.filter((p) => !near(p)).map((p) => [p[0], p[1], p[2] ?? ''])];
 }
 
 // ---------- 검색 자동완성 ----------

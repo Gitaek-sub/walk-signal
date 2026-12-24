@@ -49,7 +49,7 @@ ready.then(() => {
   });
   map.addImage('lamp', lamp('#fff', '#3b3f47'), { pixelRatio: 2 }); map.addImage('lamp-on', lamp('#1b4dff', '#22252b'), { pixelRatio: 2 });
   map.addImage('chev', draw(24, 24, (g) => { g.strokeStyle = '#fff'; g.lineWidth = 4; g.lineCap = g.lineJoin = 'round'; g.beginPath(); g.moveTo(8, 5); g.lineTo(16, 12); g.lineTo(8, 19); g.stroke(); }), { pixelRatio: 2 });
-  for (const s of ['alts', 'route', 'done', 'cross', 'acc']) map.addSource(s, { type: 'geojson', data: none, ...(s === 'cross' && { attribution: '신호 횡단보도 <a href="https://www.data.go.kr/data/15028201/standard.do" target="_blank" rel="noopener">공공데이터포털</a>' }) });
+  for (const s of ['alts', 'route', 'done', 'cross', 'acc']) map.addSource(s, { type: 'geojson', data: none, ...(s === 'cross' && { attribution: '신호 횡단보도 <a href="https://www.data.go.kr/data/15028201/standard.do" target="_blank" rel="noopener">공공데이터포털</a> · <a href="https://data.seoul.go.kr/dataList/OA-22906/F/1/datasetView.do" target="_blank" rel="noopener">서울특별시</a>' }) });
   const under = map.getStyle().layers.find((l) => l.id === 'house').id, w = (a, b) => ['interpolate', ['linear'], ['zoom'], 12, a, 18, b], round = { 'line-cap': 'round', 'line-join': 'round' };
   map.addLayer({ id: 'acc', type: 'fill', source: 'acc', paint: { 'fill-color': '#1b4dff', 'fill-opacity': 0.12 } }, under);
   map.addLayer({ id: 'alts-edge', type: 'line', source: 'alts', layout: round, paint: { 'line-color': '#fff', 'line-width': w(7, 14) } }, under);
@@ -85,9 +85,9 @@ function drawRoute() {
 // 켜지는 시각은 없어서 예측에는 쓰지 않고, 잴 때 미리 채워 줍니다. OSM에 없는 횡단보도(20m 안에 없음)는 위치도 더합니다
 let cycles = [];
 const cycleAt = (p) => cycles.filter((c) => c[3] && Math.abs(c[1] - p[1]) < 3e-4).map((c) => [S.meters(p, c), c]).filter(([d]) => d <= 20).sort((a, b) => a[0] - b[0])[0]?.[1];
-Promise.all(['crossings', 'cycles'].map((f) => fetch(`data/${f}.json`).then((r) => r.json()).catch(() => null))).then(([d, c]) => {
+Promise.all(['crossings', 'cycles', 'seoul'].map((f) => fetch(`data/${f}.json`).then((r) => r.json()).catch(() => null))).then(([d, c, seoul]) => {
   if (!d) say('횡단보도 자료를 불러오지 못했어요.');
-  cycles = c || []; nodes = S.join(d || [], cycles); findExtra(); drawNodes(); if (route) refreshCrossings();
+  cycles = c || []; nodes = S.join(S.join(d || [], seoul || []), cycles); findExtra(); drawNodes(); if (route) refreshCrossings();
 });
 
 const dot = (cls, html = '') => { const e = document.createElement('div'); e.className = cls; e.innerHTML = html; return e; };
@@ -509,7 +509,9 @@ const sent = new Set(db.get('sent', []));      // 내가 올린 횡단보도
 const tiles = {}, TILE_MS = 120e3;             // 칸: {t: 물어본 시각, rows}
 const pointOf = (id) => id.split(',').map(Number).reverse();
 const tileOf = (p) => Math.floor(p[1] * 100) + '_' + Math.floor(p[0] * 100); // worker/share.js와 같아야 합니다
-function findExtra() { const have = new Set(nodes.map(S.idOf)); extra = nodes.length ? Object.keys(shared).filter((id) => !have.has(id)).map(pointOf) : []; }
+function findExtra() { // 횡단보도 자료가 바뀌어 점이 옮겨져도, 재거나 경로에 넣어 둔 자리는 남깁니다
+  const have = new Set([...nodes.map(S.idOf), ...pins.map((x) => x.id)]); extra = nodes.length ? [...new Set([...Object.keys(shared), ...Object.keys(recs), ...force])].filter((id) => !have.has(id)).map(pointOf) : [];
+}
 function wantTiles() {
   const w = new Set([...(route?.coords || []), ...Object.keys(recs).slice(0, 20).map(pointOf), ...(picked ? [picked.p] : []), ...(org() ? [org()] : [])].map(tileOf));
   if (map.getZoom() >= 14) { const b = map.getBounds(); for (let y = b.getSouth(); y < b.getNorth() + 0.01; y += 0.01) for (let x = b.getWest(); x < b.getEast() + 0.01; x += 0.01) w.add(tileOf([Math.min(x, b.getEast()), Math.min(y, b.getNorth())])); }

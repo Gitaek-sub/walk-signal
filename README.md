@@ -81,6 +81,8 @@
 - **경로에 넣는 기준**: 좌표가 10m쯤 어긋나요. 그래서 걷는 길과 **다른 도로**를 건너는 곳만 "추정"으로 넣고, 나머지는 "가까이에 N곳 더 있어요"라고만 알려요. 건너는 곳이면 지도에서 누르고 **여기로 건넘**을 고르세요.
 - 길이는 하루 중 언제의 값인지 적혀 있지 않아요. 실제와 다르면 직접 재세요.
 
+**서울은 따로 더 넣었어요.** [서울시 횡단보도 정보](https://data.seoul.go.kr/dataList/OA-22906/F/1/datasetView.do)(2026-03-20 기준)에서 보행등이 있는 **13,545곳**이에요. [횡단보도 도형 자료](https://data.seoul.go.kr/dataList/OA-15554/F/1/datasetView.do)와 관리번호로 이어서 11,921곳은 **건너는 방향**도 알아요. 방향을 알면 걷는 쪽과 나란한 곳만 경로에 넣을 수 있어서, 서울 시험 경로 14개에서 찾은 신호 횡단보도가 11곳에서 27곳으로 늘었어요. 두 자료 모두 이용허락범위 제한이 없어요.
+
 자료를 새로 받으면 이렇게 바꿔요(CSV·JSON, 여러 파일 가능). `data/cycles.json`이 다시 만들어져요.
 
 ```
@@ -137,6 +139,7 @@ node tools/import_cycles.mjs 받은파일.csv
 - `signal.js` 신호·걸음·경로 계산(순수 함수), `map.js` 지도 바탕과 장소, `app.js` 화면·통신, `style.css`, `index.html`
 - `data/crossings.json` 전국 신호 횡단보도 15,547곳 `[경도, 위도]` (WGS84, OSM 2026-12-22). 갱신: `node tools/build_crossings.mjs`
 - `data/cycles.json` 공공데이터 횡단보도 `[경도, 위도, 건너는 도로, 초록(초), 빨강(초)]`. 만들기: `node tools/import_cycles.mjs`
+- `data/seoul.json` 서울 보행등 횡단보도 `[경도, 위도, 건너는 방향(0~179°)]`. 만들기: `node tools/import_seoul.mjs 횡단보도정보.csv A004_A.shp A004_A.dbf`
 - `worker/seoul.js` 서울 중계, `worker/share.js` 공유 서버, `test/` 시험(`node --test`)
 
 ## 사용한 무료 서비스

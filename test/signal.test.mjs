@@ -249,3 +249,16 @@ test('공공데이터 횡단보도: 다른 도로를 건너는 곳만 추정으�
   assert.equal(S.crossingsOn({ ...r, names: undefined }, [at(100, 10, '중앙로1길')]).length, 0); // 길 이름을 모르는 예비 서버
   assert.equal(S.crossingsOn(r, [at(180, 10, '중앙로')], [], new Set(), new Set([S.idOf(at(180, 10))])).length, 1); // 직접 넣으면 받음
 });
+
+test('방향을 아는 횡단보도: 걷는 쪽과 나란한 곳만 넣고, 횡단보도 구간에서는 15m까지 받는다', () => {
+  const at = (x, y, h) => [...go([[0, 0], [x, y]], [], []).coords[1], h];
+  const road = go([[0, 0], [200, 0], [400, 0]], ['road', 'road'], []); // 동쪽(90도)으로 걷기
+  const c = S.crossingsOn(road, [at(100, 10, 85), at(200, 10, 0), at(300, 10, '')]);
+  assert.deepEqual(c.map((x) => [Math.round(x.along / 10), x.guess]), [[10, true]]); assert.equal(c.beside, 2);
+  const foot = go([[0, 0], [100, 0], [120, 0], [200, 0]], ['footway', 'pedestrian_crossing', 'footway'], []);
+  assert.deepEqual(S.crossingsOn(foot, [at(110, 12, 92)]).map((x) => x.guess), [false]);
+  assert.deepEqual(S.crossingsOn(foot, [at(108, -13, 90), at(110, 6, 90)]).map((x) => Math.round(x.d)), [6]); // 나란한 두 곳 중에서는 가까운 쪽 하나만
+  assert.equal(S.crossingsOn(foot, [at(110, 12, 2)]).length, 0);
+  assert.equal(S.crossingsOn(foot, [at(110, 12, '')]).length, 0);
+  assert.deepEqual(S.join([], [[127, 37, 0], [127.01, 37]]).map((p) => p[2]), [0, '']); // 0도(남북)도 방향입니다
+});
