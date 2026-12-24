@@ -616,11 +616,11 @@ function signalOf(id, t) {
   const pub = a && !a.sig.stale && { sig: a.sig, weak: a.weak, src: a.clash ? '사람마다 잰 값이 달라요' : `${a.devs}명이 ${a.weak ? '잰 값 · 검증 전' : `확인 · 오차 ±${Math.ceil(a.sig.err)}초`}` };
   if (pub && (!pub.weak || !sig || sig.stale) && !(sig?.verified && !sig.stale)) return pub;
   if (!sig || sig.stale) { // 직접 잰 값이 없을 때
-    if (tab) return { sig: tab, src: '서울시 신호 기록으로 계산', weak: true };
+    if (tab) return { sig: tab, src: '서울시 신호 기록으로 계산 · 검증 전', weak: true };
   }
   if (!sig) {
     const c = cycleAt(pointOf(id));
-    return { none: a ? '잰 시각과 많이 달라서 다시 맞춰야 해요' : recs[id]?.length || shared[id] ? '이 시간대는 아직 재지 않았어요' : c ? `공공데이터에는 초록불 ${span(c[3])}, 빨간불 ${span(c[4])}로 적혀 있어요. 바뀌는 순간에 한 번만 누르면 예측할 수 있어요` : '신호 정보가 없어요' };
+    return { none: a ? '잰 시각과 많이 달라서 다시 맞춰야 해요' : recs[id]?.length || shared[id] ? '이 시간대는 아직 재지 않았어요' : c ? `공공데이터에는 초록불 ${span(c[3])}, 빨간불 ${span(c[4])}로 적혀 있어요. 바뀌는 순간에 한 번만 누르면 예측할 수 있어요` : table ? '지금은 서울시 기록이 없는 시간대이거나 공휴일이라 예측하지 않아요' : '신호 정보가 없어요' };
   }
   if (sig.stale) return { none: '잰 시각과 많이 달라서 다시 맞춰야 해요' };
   const when = sig.days === 0 ? '오늘 잰 값' : sig.verified ? `다른 날 ${r.days}번 일치` : `${sig.days}일 전 잰 값 · 검증 전`;
