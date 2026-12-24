@@ -16,25 +16,44 @@
 <body>
 <div id="map" aria-label="지도"></div>
 
+<div id="aim" aria-hidden="true"><svg viewBox="0 0 34 44"><path d="M17 43S32 27 32 16.5a15 15 0 1 0-30 0C2 27 17 43 17 43z"/><circle cx="17" cy="16.5" r="6"/></svg></div>
+
 <header id="top">
   <form id="search" role="search">
-    <input id="q" type="search" placeholder="어디로 걸어갈까요?" aria-label="목적지 검색" autocomplete="off" enterkeyhint="search">
+    <button id="back" type="button" aria-label="검색 닫기"><svg viewBox="0 0 24 24"><path d="M15 5l-7 7 7 7"/></svg></button>
+    <input id="q" type="search" placeholder="장소, 주소 검색" aria-label="장소, 주소 검색" autocomplete="off" enterkeyhint="search">
+    <button id="clear" type="button" aria-label="지우기"><svg viewBox="0 0 24 24"><path d="M7 7l10 10M17 7L7 17"/></svg></button>
     <button id="opt" type="button" aria-label="설정"><svg viewBox="0 0 24 24"><path d="M4 7h10M18 7h2M4 17h2M10 17h10"/><circle cx="16" cy="7" r="2"/><circle cx="8" cy="17" r="2"/></svg></button>
   </form>
-  <ul id="found"></ul>
-  <div id="turn" hidden><b id="turnDist"></b><span id="turnText"></span></div>
+  <div id="ends">
+    <div><button id="endA" type="button"><b>출발</b><span></span></button><button id="endB" type="button"><b>도착</b><span></span></button></div>
+    <button id="swap" type="button" aria-label="출발지와 도착지 바꾸기"><svg viewBox="0 0 24 24"><path d="M8 4v16M4 16l4 4 4-4M16 20V4M12 8l4-4 4 4"/></svg></button>
+    <button id="end" type="button" aria-label="길찾기 닫기"><svg viewBox="0 0 24 24"><path d="M6 6l12 12M18 6L6 18"/></svg></button>
+  </div>
+  <div id="turn" hidden>
+    <i id="turnIcon"></i>
+    <div><b id="turnDist"></b><span id="turnText"></span><small id="turnSub"></small></div>
+    <button id="voice" type="button" aria-label="음성 안내"><svg viewBox="0 0 24 24"><path d="M4 9.5v5h3.5L12 18.5v-13L7.5 9.5z"/><path class="wave" d="M15.5 9a4 4 0 0 1 0 6M18 6.5a8 8 0 0 1 0 11"/><path class="mute" d="M16 9.5l5 5M21 9.5l-5 5"/></svg></button>
+  </div>
+  <p id="simNote" hidden>미리 보기 · 6배 빠르게 움직여요</p>
 </header>
+<div id="found"></div>
 
 <button id="locate" type="button" aria-label="내 위치"><svg viewBox="0 0 24 24"><circle cx="12" cy="12" r="4"/><path d="M12 2v4M12 18v4M2 12h4M18 12h4"/></svg></button>
 
-<main id="sheet">
+<main id="sheet" data-snap="half">
+  <button id="grab" type="button" aria-label="정보 접기·펼치기"></button>
   <p id="msg" role="status"></p>
+  <section id="fast" class="quick" aria-label="저장한 곳으로 길찾기" hidden></section>
   <section id="place" hidden></section>
+  <section id="done" hidden></section>
   <section id="mine" hidden><h2 id="mineTitle">내 신호등</h2><p class="hint">직선거리로 어림해서 알려 드려요.</p><ul id="own"></ul></section>
   <section id="trip" hidden>
-    <div id="sum"><h1 id="eta"></h1><button id="go" class="dark" type="button"></button><button id="end" type="button">닫기</button></div>
-    <div id="view" role="group" aria-label="보기 방식"><button type="button" data-v="map">지도에 표시</button><button type="button" data-v="list">타일로 모아 보기</button></div>
+    <div id="cards" role="group" aria-label="길 고르기"></div>
+    <div id="sum"><h1 id="eta"></h1><button id="demo" type="button">미리 보기</button><button id="go" class="main" type="button"></button></div>
+    <div id="view" role="group" aria-label="보기 방식"><button type="button" data-v="map">다음 신호</button><button type="button" data-v="list">신호 모두</button><button type="button" data-v="steps">길 순서</button></div>
     <ol id="tiles"></ol>
+    <ol id="path"></ol>
     <p id="more"></p>
   </section>
   <p id="safe">참고용 예측이에요. 건널 때는 꼭 실제 신호를 확인하세요.</p>
@@ -77,6 +96,7 @@
 </dialog>
 
 <script src="https://cdn.jsdelivr.net/npm/maplibre-gl@5.6.0/dist/maplibre-gl.js" integrity="sha384-GfxBM9x46BaAFxtCq39Fxir8fNZ4VDnwgfi6Kzi5/F1tAFsm0amuuV8kd+Pxzuf/" crossorigin></script>
+<script src="https://cdn.jsdelivr.net/npm/pmtiles@4.3.0/dist/pmtiles.js" integrity="sha384-sbRi6hoEcyvy8Ae92XrinfKW1tLhIVWAeyb4DMQF50X4w93ICW9vjK0bHudXP/dJ" crossorigin></script>
 <script type="module" src="app.js"></script>
 </body>
 </html>

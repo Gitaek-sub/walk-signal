@@ -281,3 +281,79 @@ export function places(json, q = '', max = 6) {
   const order = (x) => (x.name === q ? -1 : x.rank); // 입력과 이름이 똑같으면 종류와 관계없이 맨 위
   return out.sort((a, b) => order(a) - order(b)).slice(0, max);
 }
+
+// ---------- 주소 ----------
+// Nominatim 역지오코딩 응답 → {addr: '현무2길 11 부근', area: '전주시 완산구 경원동3가'}
+// 가장 가까운 번지가 떨어진 곳일 때가 많아서, 누른 자리에서 25m 넘게 떨어졌으면 '부근'을 붙입니다
+export function address(r, p) {
+  const a = r?.address; if (!a) return null;
+  const road = a.road || a.pedestrian || a.footway || '', no = road && a.house_number ? ' ' + a.house_number : '';
+  const area = [a.city || a.town || a.county || a.province || a.state, a.borough || a.city_district, a.quarter || a.suburb || a.neighbourhood || a.village || a.hamlet];
+  const far = meters([+r.lon, +r.lat], p) > 25;
+  return { addr: road ? road + no + (no && far ? ' 부근' : '') : '', area: [...new Set(area)].filter(Boolean).join(' ') };
+}
+
+// ---------- 길 순서 ----------
+// 경로 서버의 회전 안내는 보도 모서리마다 6~20m로 잘게 끊기고 문장도 어색해서, 좌표의 방향만 보고 다시 만듭니다.
+//  - 30m 안에 몰린 꺾임은 하나로 합치고, 앞뒤 15m의 방향 차이가 35°보다 작으면 직진으로 보고 뺍니다
+//  - 횡단보도와 계단은 따로 한 단계로 두고, 바로 앞뒤의 꺾임은 그 단계에 붙입니다 (오른쪽 횡단보도 건너기 → 건넌 뒤 좌회전)
+// r = {coords, cum, uses, length, turns: [{along, name}], cross} → [{along, kind, side?, then?, name?, id?, end?}]
+const side = (a) => (Math.abs(a) < 35 ? null : Math.abs(a) > 145 ? 'back' : (Math.abs(a) < 60 ? 'slight-' : '') + (a < 0 ? 'left' : 'right'));
+function runs(r, kind) { // 같은 종류가 이어지는 토막 [{a, b}] (m)
+  const out = [];
+  for (let i = 0; i < r.cum.length - 1; i++) {
+    if (r.uses[i] !== kind) continue;
+    const a = r.cum[i], b = r.cum[i + 1], g = out.at(-1);
+    if (g && a - g.b < 12) g.b = b; else out.push({ a, b });
+  }
+  return out;
+}
+export function steps(r) {
+  const L = r.length, at = (a) => pointAt(r.coords, r.cum, Math.max(0, Math.min(L, a)));
+  const turn = (p, q, s, t) => mod(bearing(at(s), at(t)) - bearing(at(p), at(q)) + 180, 360) - 180;
+  const X = runs(r, 'pedestrian_crossing').filter((x) => x.b - x.a >= 3).map((x) => ({ ...x, kind: 'cross' }));
+  for (const c of r.cross || []) { // 신호가 있는 횡단보도. 보도 자료에 없는 곳(추정·직접 추가)도 한 단계로 넣습니다
+    const x = X.find((v) => c.along >= v.a - 12 && c.along <= v.b + 12);
+    if (x) x.id ??= c.id; else X.push({ a: Math.max(0, c.along - 6), b: Math.min(L, c.along + 6), kind: 'cross', id: c.id });
+  }
+  X.push(...runs(r, 'steps').map((x) => ({ ...x, kind: 'stairs' })));
+  X.sort((p, q) => p.a - q.a);
+
+  const G = [];
+  for (const t of r.turns) {
+    if (t.along < 8 || t.along > L - 8) continue;
+    const g = G.at(-1);
+    if (g && t.along - g.a < 30 && !X.some((x) => g.b <= x.a + 4 && t.along >= x.b - 4)) { g.b = t.along; g.name = t.name; }
+    else G.push({ a: t.along, b: t.along, name: t.name });
+  }
+  const out = [];
+  G.forEach((g, i) => {
+    const s = side(turn(Math.max(G[i - 1]?.b ?? 0, g.a - 15), g.a, g.b, Math.min(G[i + 1]?.a ?? L, g.b + 15)));
+    const x = X.map((v) => [Math.min(Math.abs(g.a - v.a), Math.abs(g.a - v.b)), v]).filter(([d]) => d <= 12).sort((p, q) => p[0] - q[0])[0]?.[1];
+    if (x) { if (Math.abs(g.a - x.a) <= Math.abs(g.a - x.b)) x.side = s; else { x.then = s; x.name = g.name; } } // 건너기 직전·직후의 꺾임
+    else if (s && !X.some((v) => g.a > v.a && g.a < v.b)) out.push({ along: g.a, kind: s, name: g.name });
+  });
+  for (const { a, b, ...x } of X) out.push({ along: a, end: b, ...x });
+  out.sort((p, q) => p.along - q.along);
+  const dir = ['북', '북동', '동', '남동', '남', '남서', '서', '북서'][Math.round(bearing(at(0), at(Math.min(L, 30))) / 45) % 8];
+  return [{ along: 0, kind: 'start', dir, name: r.turns.find((t) => t.along < 30 && t.name)?.name }, ...out, { along: L, kind: 'end' }];
+}
+// 단계 → 화면 문구(main, sub)와 말할 문장(say). mark = 가까운 장소 이름
+const ACT = { left: '좌회전', right: '우회전', 'slight-left': '왼쪽 길로', 'slight-right': '오른쪽 길로', back: '뒤로 돌기' };
+const DO = { left: '좌회전하세요', right: '우회전하세요', 'slight-left': '왼쪽 길로 가세요', 'slight-right': '오른쪽 길로 가세요', back: '뒤로 돌아가세요' };
+export function phrase(s, mark) {
+  const sub = (...a) => a.filter(Boolean).join(' · '), by = mark && `${mark} 앞`;
+  if (s.kind === 'start') return { main: '출발', sub: `${s.name ? s.name + ' 따라 ' : ''}${s.dir}쪽으로`, say: `${s.dir}쪽으로 출발하세요` };
+  if (s.kind === 'end') return { main: '도착', sub: '', say: '목적지예요' };
+  if (s.kind === 'cross' || s.kind === 'stairs') {
+    const w = s.kind === 'cross' ? '횡단보도' : '계단', way = /left/.test(s.side) ? '왼쪽 ' : /right/.test(s.side) ? '오른쪽 ' : '';
+    return { main: `${way}${w}${s.kind === 'cross' ? ' 건너기' : ' 이용'}`, sub: sub(s.then && `${s.kind === 'cross' ? '건넌' : '지난'} 뒤 ${ACT[s.then]}`, by), say: `${way}${w}${s.kind === 'cross' ? '를 건너세요' : '을 이용하세요'}` };
+  }
+  return { main: ACT[s.kind], sub: sub(by, s.name), say: `${by ? by + '에서 ' : ''}${DO[s.kind]}` };
+}
+// 지나온 길과 남은 길로 나눕니다
+export function split(r, along) {
+  const i = r.cum.findIndex((v) => v > along), p = pointAt(r.coords, r.cum, along);
+  return i < 1 ? [[], r.coords] : [[...r.coords.slice(0, i), p], [p, ...r.coords.slice(i)]];
+}
+export const along = (r, a) => pointAt(r.coords, r.cum, Math.max(0, Math.min(r.length, a)));

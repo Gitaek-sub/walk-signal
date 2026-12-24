@@ -156,3 +156,49 @@ test('자동완성: 가까운 같은 이름은 하나로, 다른 나라는 빼�
   assert.equal(S.places({ features: [f('가나', 127), f('가', 127, 'bus_stop')] }, '가')[0].name, '가');
   assert.equal(r[0].sub, '역 · 서울특별시 가동'); assert.deepEqual(S.places({}), []);
 });
+
+// 동쪽 x m, 북쪽 y m 꺾은선으로 경로를 만듭니다
+const go = (pts, uses, turns, cross = []) => {
+  const coords = pts.map(([x, y]) => [127 + x / (111194.93 * Math.cos(36 * Math.PI / 180)), 36 + y / 111194.93]), cum = S.cumulative(coords);
+  return { coords, cum, uses, length: cum.at(-1), turns: turns.map(([i, name]) => ({ along: cum[i], name })), cross: cross.map(([a, id]) => ({ along: a, id })) };
+};
+const kinds = (r) => S.steps(r).map((s) => [s.kind, s.side, s.then].filter(Boolean).join('/'));
+
+test('길 순서: 잘게 끊긴 꺾임은 합치고, 제자리로 돌아오는 지그재그는 안내하지 않는다', () => {
+  // 동쪽 100m → 북쪽 6m → 동쪽 100m: 보도가 살짝 어긋난 곳일 뿐 직진
+  assert.deepEqual(kinds(go([[0, 0], [100, 0], [100, 6], [200, 6]], ['footway', 'footway', 'footway'], [[1], [2]])), ['start', 'end']);
+  // 동쪽 100m → 12m씩 두 번 꺾여 북쪽으로: 좌회전 하나, 이름은 마지막 길
+  const r = go([[0, 0], [100, 0], [108, 8], [108, 120]], ['footway', 'footway', 'footway'], [[1, '가길'], [2, '나길']]);
+  assert.deepEqual(kinds(r), ['start', 'left', 'end']);
+  assert.equal(S.phrase(S.steps(r)[1], '우체국').sub, '우체국 앞 · 나길');
+  assert.equal(S.phrase(S.steps(r)[1], '우체국').say, '우체국 앞에서 좌회전하세요');
+  assert.equal(S.steps(r)[0].dir, '동');
+  // 멀리 떨어진 꺾임은 따로
+  assert.deepEqual(kinds(go([[0, 0], [100, 0], [100, 100], [200, 100]], ['footway', 'footway', 'footway'], [[1], [2]])), ['start', 'left', 'right', 'end']);
+});
+
+test('길 순서: 횡단보도는 한 단계로 두고 바로 앞뒤의 꺾임을 붙인다', () => {
+  const pts = [[0, 0], [100, 0], [100, 15], [40, 15]], uses = ['footway', 'pedestrian_crossing', 'footway'];
+  const r = go(pts, uses, [[1], [2]], [[107, 'a']]);
+  assert.deepEqual(kinds(r), ['start', 'cross/left/left', 'end']);
+  assert.equal(S.steps(r)[1].id, 'a');
+  assert.equal(S.phrase(S.steps(r)[1]).main, '왼쪽 횡단보도 건너기');
+  assert.equal(S.phrase(S.steps(r)[1]).sub, '건넌 뒤 좌회전');
+  // 보도 자료가 없어도 신호 횡단보도는 단계가 되고, 계단도 단계가 된다
+  assert.deepEqual(kinds(go([[0, 0], [100, 0], [110, 0], [200, 0]], ['road', 'steps', 'road'], [], [[50, 'b']])), ['start', 'cross', 'stairs', 'end']);
+});
+
+test('지나온 길과 남은 길을 나눈다', () => {
+  const r = go([[0, 0], [100, 0], [200, 0]], ['road', 'road'], []);
+  const [a, b] = S.split(r, 50);
+  assert.equal(a.length, 2); assert.equal(b.length, 3); assert.deepEqual(a[1], b[0]);
+  assert.equal(S.split(r, 0)[1].length, 3);
+});
+
+test('주소: 떨어진 번지에는 부근을 붙이고, 도로가 없으면 동네만 쓴다', () => {
+  const r = { lat: '35.8201470', lon: '127.1497320', address: { house_number: '11', road: '현무2길', quarter: '경원동3가', borough: '완산구', city: '전주시' } };
+  assert.deepEqual(S.address(r, [127.1489, 35.8202]), { addr: '현무2길 11 부근', area: '전주시 완산구 경원동3가' });
+  assert.equal(S.address(r, [127.14974, 35.82015]).addr, '현무2길 11');
+  assert.deepEqual(S.address({ lat: '35', lon: '127', address: { village: '가리', county: '나군' } }, [127, 35]), { addr: '', area: '나군 가리' });
+  assert.equal(S.address({ error: 'x' }, [127, 35]), null);
+});

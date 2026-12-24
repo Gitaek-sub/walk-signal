@@ -1,4 +1,4 @@
-:root{--ink:#111;--sub:#5c5f66;--line:#e3e4e8;--soft:#f3f4f6;--go:#007a3d;--stop:#d3261a;--route:#1b4dff;color-scheme:light}
+:root{--ink:#111;--sub:#5c5f66;--line:#e3e4e8;--soft:#f3f4f6;--go:#007a3d;--stop:#d3261a;--route:#1f55f5;color-scheme:light}
 *{box-sizing:border-box;min-width:0}
 [hidden]{display:none!important}
 html,body{height:100%;margin:0;overflow:hidden}
@@ -14,37 +14,97 @@ button:focus-visible,input:focus-visible{outline:3px solid var(--route);outline-
 svg{width:24px;height:24px;fill:none;stroke:currentColor;stroke-width:2;stroke-linecap:round;display:block}
 #map{position:fixed!important;inset:0}
 
-#top{position:fixed;z-index:3;top:max(12px,env(safe-area-inset-top));left:12px;right:12px}
-#search{display:flex;background:#fff;border-radius:16px;box-shadow:0 2px 14px #0003}
-#q{flex:1;height:54px;padding:0 0 0 18px;border:0;background:none;font-size:18px;font-weight:600;outline-offset:-3px;border-radius:16px}
+#top{position:fixed;z-index:5;top:max(10px,env(safe-area-inset-top));left:10px;right:10px}
+#search{display:flex;align-items:center;background:#fff;border-radius:14px;box-shadow:0 2px 12px #0003}
+#q{flex:1;height:52px;padding:0 0 0 18px;border:0;background:none;font-size:17px;font-weight:600;outline:0;border-radius:14px}
 #q::placeholder{color:var(--sub);opacity:1}
-#opt{height:54px;background:none}
-#found{margin-top:8px;background:#fff;border-radius:16px;box-shadow:0 2px 14px #0003;max-height:50vh;overflow:auto}
-#found button{display:block;width:100%;padding:12px 18px;border-radius:0;background:none;text-align:left;border-bottom:1px solid var(--line)}
+#q::-webkit-search-cancel-button{display:none}
+#search button{height:52px;padding:0 13px;background:none}
+#back,#clear,body.finding #opt{display:none}
+body.finding #back,body.finding #clear{display:block}
+body.finding #q{padding-left:0}
+body.finding #search{box-shadow:0 0 0 2px var(--ink)}
+/* 찾기: 화면 전체를 덮는 목록 */
+#found{display:none;position:fixed;z-index:4;inset:0;padding:calc(max(10px,env(safe-area-inset-top)) + 64px) 0 max(16px,env(safe-area-inset-bottom));overflow:auto;overscroll-behavior:contain;background:#fff}
+body.finding #found{display:block}
+#found h3{padding:16px 18px 4px;font-size:14px;font-weight:700;color:var(--sub);margin:0}
+#found ul button{display:flex;align-items:center;gap:12px;width:100%;padding:12px 18px;border-radius:0;background:none;text-align:left;border-bottom:1px solid var(--line)}
+#found ul span{flex:1}#found em,#path em{font-style:normal;font-size:14px;font-weight:600;color:var(--sub);white-space:nowrap}
 #found small{display:block;color:var(--sub);font-weight:500;font-size:14px}
-#turn{display:flex;align-items:center;gap:14px;padding:16px 18px;border-radius:16px;background:var(--ink);color:#fff;font-size:20px;font-weight:700;line-height:1.3}
-#turnDist{font-size:28px;font-weight:800;white-space:nowrap}
-body.nav #search,body.nav #found{display:none}
+#found .note{padding:14px 18px;font-weight:600;color:var(--sub)}
+.quick{display:flex;gap:8px;overflow-x:auto;scrollbar-width:none}
+#found .quick{padding:4px 18px 8px}
+.quick button{flex:none;display:flex;flex-direction:column;align-items:flex-start;justify-content:center;min-height:52px;padding:6px 14px;max-width:180px;line-height:1.25}
+.quick button small{max-width:100%;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.quick small{font-size:13px;font-weight:500;color:var(--sub)}
+.plain{display:block;margin:6px auto 0;background:none;color:var(--sub);font-size:14px;font-weight:600;text-decoration:underline;text-underline-offset:3px}
+/* 출발지·도착지 */
+#ends{display:none;gap:2px;padding:6px;background:#fff;border-radius:14px;box-shadow:0 2px 12px #0003}
+#ends>div{flex:1;display:grid;gap:5px}
+#ends>div button{display:flex;align-items:center;gap:10px;min-height:44px;padding:0 12px;text-align:left;font-weight:600;border-radius:10px}
+#ends b{flex:none;font-size:14px;font-weight:800;color:var(--route)}#endB b{color:var(--ink)}
+#ends span{overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+#ends>button{align-self:center;padding:0 9px;background:none}
+body.plan #ends{display:flex}
+body.plan #search{display:none}
+body.plan.finding #ends,body.nav #ends,body.nav #search,body.aiming #search,body.aiming #ends{display:none}
+body.plan.finding #search{display:flex}
+/* 다음 안내 */
+#turn{display:flex;align-items:center;gap:12px;padding:12px 6px 12px 14px;border-radius:16px;background:#14213d;color:#fff;box-shadow:0 3px 14px #0005}
+#turn i svg{width:50px;height:50px;stroke-width:2.6;stroke-linejoin:round}
+#turn div{flex:1;line-height:1.2}
+#turnDist{margin-right:10px;font-size:30px;font-weight:800;letter-spacing:-.02em}
+#turnText{font-size:21px;font-weight:800}
+#turnSub{display:block;margin-top:3px;font-size:15px;font-weight:600;color:#c3cde6}
+#turnSub:empty{display:none}
+#voice{padding:0 10px;background:none}
+#voice svg{stroke-linejoin:round}
+#voice[aria-pressed=true] .mute,#voice[aria-pressed=false] .wave{display:none}
+#simNote{width:max-content;margin:8px auto 0;padding:6px 14px;border-radius:99px;background:#fff;font-size:14px;font-weight:700;box-shadow:0 2px 8px #0003}
+.ic{stroke-linejoin:round}.ic.flip{transform:scaleX(-1)}.ic.zebra{stroke-width:3.4;stroke-linecap:butt}
 
-#locate{position:fixed;z-index:2;right:12px;bottom:calc(var(--sheet,120px) + 12px);width:48px;height:48px;padding:12px;border-radius:50%;background:#fff;box-shadow:0 2px 10px #0003}
+#locate{position:fixed;z-index:2;right:10px;bottom:calc(var(--sheet,120px) + 12px);width:48px;height:48px;padding:12px;border-radius:50%;background:#fff;box-shadow:0 2px 10px #0003}
 #locate.on{color:var(--route)}
 
-#sheet{position:fixed;z-index:2;left:0;right:0;bottom:0;max-height:58%;overflow:auto;overscroll-behavior:contain;padding:16px 16px max(12px,env(safe-area-inset-bottom));background:#fff;border-radius:20px 20px 0 0;box-shadow:0 -2px 18px #0002}
-/* 검색창과 시트 사이에 위치 버튼 자리를 남깁니다 */
-body[data-view=list] #sheet:has(#trip:not([hidden])){max-height:calc(100% - 128px - max(12px,env(safe-area-inset-top)))}
-body[data-view=list].nav #sheet:has(#trip:not([hidden])){max-height:calc(100% - 170px - max(12px,env(safe-area-inset-top)))}
+#sheet{position:fixed;z-index:2;left:0;right:0;bottom:0;max-height:min(56%,calc(100% - 200px));overflow:auto;overscroll-behavior:contain;padding:0 16px max(12px,env(safe-area-inset-bottom));background:#fff;border-radius:20px 20px 0 0;box-shadow:0 -2px 18px #0002}
+body.plan:not(.nav) #sheet[data-snap=half]{max-height:46%}
+#sheet[data-snap=peek]{height:112px;overflow:hidden}
+#sheet[data-snap=full]{height:calc(100% - 200px - env(safe-area-inset-top));max-height:none}
+#sheet[data-snap=drag]{max-height:none;overflow:hidden}
+#grab{position:sticky;z-index:1;top:0;display:block;width:100%;min-height:26px;height:26px;padding:0;background:#fff;border-radius:0;touch-action:none}
+#grab::before{content:"";display:block;width:40px;height:4px;margin:0 auto;border-radius:2px;background:#c9ccd3}
+#grab:active{scale:none;filter:none}
 #msg:not(:empty){margin-bottom:10px;font-weight:600}
 #safe,.hint,#more{color:var(--sub);font-size:14px}
 #safe{margin-top:10px}
 #more:not(:empty){margin-top:10px}
+button.main{background:var(--route);color:#fff}
+/* 길 비교 */
+#cards{display:flex;gap:8px;margin:0 -16px 12px;padding:2px 16px;overflow-x:auto;scrollbar-width:none}
+#cards:empty{display:none}
+#cards button{flex:none;min-width:112px;padding:8px 14px;border-radius:14px;background:#fff;box-shadow:inset 0 0 0 1.5px var(--line);text-align:left;line-height:1.3}
+#cards b{display:block;font-size:13px;color:var(--sub)}
+#cards strong{display:block;font-size:21px;font-weight:800}
+#cards small{font-size:13px;font-weight:600;color:var(--sub);white-space:nowrap}
+#cards [data-r][aria-pressed=true]{box-shadow:inset 0 0 0 2.5px var(--route)}
+#cards [data-r][aria-pressed=true] b{color:var(--route)}
+#cards #flat{min-width:0;text-align:center;font-size:15px;color:var(--sub)}
+#cards #flat[aria-pressed=true]{background:var(--ink);color:#fff;box-shadow:none}
 #sum{display:flex;align-items:center;gap:8px}
-#eta{flex:1;font-size:26px;font-weight:800;line-height:1.15}
-#eta small{display:block;font-size:15px;font-weight:600;color:var(--sub)}
-#view{display:grid;grid-template-columns:1fr 1fr;margin:14px 0;padding:4px;border-radius:14px;background:var(--soft)}
+#sum button{flex:none;min-height:52px}
+body.nav #go{background:var(--soft);color:var(--ink)}
+#eta{flex:1;font-size:27px;font-weight:800;line-height:1.15}
+body:not(.nav) #eta b{display:none}
+#eta small{display:block;margin-top:2px;font-size:14px;font-weight:600;line-height:1.35;color:var(--sub)}
+#view{display:grid;grid-template-columns:repeat(3,1fr);margin:12px 0;padding:4px;border-radius:14px;background:var(--soft)}
 #view button{min-height:40px;border-radius:10px;background:none;color:var(--sub);padding:0 6px}
 #view [aria-pressed=true]{background:#fff;color:var(--ink);box-shadow:0 1px 4px #0002}
 #tiles{display:grid;gap:10px}
-body[data-view=map] #tiles .tile:not(:first-child){display:none}
+body[data-view=map] #tiles .tile:not(:first-child),body[data-view=steps] #tiles,body[data-view=steps] #more,body:not([data-view=steps]) #path{display:none}
+#path button{display:flex;align-items:center;gap:14px;width:100%;min-height:56px;padding:8px 4px;border-radius:0;background:none;text-align:left;border-bottom:1px solid var(--line);line-height:1.3}
+#path span{flex:1}#path small{display:block;font-size:14px;font-weight:500;color:var(--sub)}
+#path .on button{background:#eaf0ff}
+#path svg{flex:none;width:28px;height:28px}
 
 .tile{display:grid;grid-template-columns:auto 1fr;gap:2px 16px;align-items:center;padding:14px 16px;border-radius:16px;background:var(--soft)}
 .tile .now{grid-row:1/3;min-width:96px;text-align:center}
@@ -61,12 +121,26 @@ body[data-view=map] #tiles .tile:not(:first-child){display:none}
 .tile.weak{background:#fff;border:3px dashed}
 .tile.weak.go{color:var(--go)}.tile.weak.stop{color:var(--stop)}
 .tile.weak .foot button{background:var(--soft)}
-.tile.none .n{color:var(--sub)}.tile.none .foot button{background:#fff}
+.tile.none{grid-template-columns:1fr}.tile.none .big{font-size:19px}.tile.none .foot{grid-column:1}.tile.none .foot button{background:#fff;flex:1}
+.big small{font-size:14px;font-weight:600;opacity:.75}
 
 .sig{min-width:44px;height:32px;padding:0 10px;border:2px solid #fff;border-radius:16px;background:#4b4e55;color:#fff;font:800 17px/28px "Pretendard Variable",sans-serif;text-align:center;box-shadow:0 2px 8px #0005;cursor:pointer;min-height:0}
 .sig.go{background:var(--go)}.sig.stop{background:var(--stop)}
 .sig.weak{background:#fff;border-style:dashed;border-color:currentColor}.sig.weak.go{color:var(--go)}.sig.weak.stop{color:var(--stop)}
-.me{width:22px;height:22px;border:4px solid #fff;border-radius:50%;background:var(--route);box-shadow:0 0 0 1px #0003,0 2px 8px #0006}
+.me{width:22px;height:22px;border:4px solid #fff;border-radius:50%;background:var(--route);box-shadow:0 0 0 1px #0003,0 2px 8px #0006;pointer-events:none}
+.me.faced::before{content:"";position:absolute;left:50%;top:50%;width:64px;height:64px;margin:-32px;background:conic-gradient(from -32deg,#1b4dff80 64deg,#0000 0);border-radius:50%;-webkit-mask:radial-gradient(#0000 11px,#000 12px,#0000 32px);mask:radial-gradient(#0000 11px,#000 12px,#0000 32px)}
+/* 고른 자리의 핀과 이름, 출발·도착 깃발 */
+.pin{width:38px;pointer-events:none}
+.pin svg,#aim svg{display:block;width:38px;height:49px;fill:var(--route);stroke:#fff;stroke-width:2;filter:drop-shadow(0 3px 4px #0005)}
+.pin circle,#aim circle{fill:#fff;stroke:none}
+.pin b{position:absolute;top:100%;left:50%;transform:translateX(-50%);margin-top:3px;max-width:180px;width:max-content;padding:2px 8px;border-radius:8px;background:#fff;color:var(--route);font-size:14px;font-weight:800;line-height:1.35;text-align:center;box-shadow:0 1px 5px #0003}
+.flag{pointer-events:none;padding-bottom:9px}
+.flag b{display:block;padding:5px 12px;border:2px solid #fff;border-radius:99px;background:var(--route);color:#fff;font-size:14px;font-weight:800;line-height:1.3;box-shadow:0 2px 8px #0005}
+.flag::after{content:"";position:absolute;left:50%;bottom:1px;width:11px;height:11px;margin-left:-5.5px;background:var(--route);transform:rotate(45deg);border-radius:2px}
+.flag.end b,.flag.end::after{background:var(--ink)}
+#aim{display:none;position:fixed;z-index:1;pointer-events:none;transform:translate(-50%,-100%);transition:margin .15s}
+#aim::after{content:"";position:absolute;left:50%;bottom:-3px;width:12px;height:6px;margin-left:-6px;border-radius:50%;background:#0005}
+body.aiming #aim{display:block}body.moving #aim svg{translate:0 -10px}
 /* 지도에서 누른 자리 */
 .ping{width:0;height:0;pointer-events:none}
 .ping::before,.ping.keep::after{content:"";position:absolute;left:-28px;top:-28px;width:56px;height:56px;border-radius:50%}
@@ -76,8 +150,14 @@ body[data-view=map] #tiles .tile:not(:first-child){display:none}
 @keyframes ripple{from{transform:scale(.15);opacity:1}to{transform:scale(1.5);opacity:0}}
 @keyframes drop{from{transform:translateY(-34px) scale(.7);opacity:0}}
 @media(prefers-reduced-motion:reduce){.ping::before,.maplibregl-marker svg{animation-duration:.01s}button{transition:none}}
-#place .row button{flex:1 1 40%}
-#place h2,#mine h2{font-size:20px;font-weight:800}
+#place h2,#mine h2,#done h2{font-size:21px;font-weight:800;line-height:1.3}
+.head{display:flex;align-items:flex-start;gap:4px}.head>div{flex:1}
+.sub{color:var(--sub);font-size:15px}.far{margin-top:4px;font-weight:700}
+button.round{flex:none;width:44px;padding:0;display:grid;place-items:center;border-radius:50%}
+button.round svg{stroke-linejoin:round}button.round.on{color:#e69500}button.round.on svg{fill:currentColor}
+.tags{display:flex;align-items:center;gap:6px;margin-top:10px;font-size:14px;color:var(--sub)}
+.tags button{min-height:38px;padding:0 14px;color:var(--ink)}.tags button.on{background:var(--ink);color:#fff}
+#place .row button{min-height:50px}
 #own{display:grid;gap:10px;margin-top:10px}
 .row{display:flex;flex-wrap:wrap;gap:8px;margin-top:14px}.row button{flex:1;white-space:nowrap}
 
@@ -106,7 +186,9 @@ dialog input{width:100%;height:48px;margin-top:6px;padding:0 12px;border:2px sol
 
 @media(min-width:800px){
   #top{right:auto;width:400px}
-  #sheet{right:auto;left:12px;bottom:12px;width:400px;max-height:calc(100% - 100px);border-radius:20px}
+  #found{right:auto;width:420px}
+  #sheet{right:auto;left:10px;bottom:12px;width:400px;max-height:calc(100% - 160px);border-radius:20px;height:auto!important}
+  #grab::before{visibility:hidden}#grab{height:14px;min-height:14px;pointer-events:none}
   #locate{bottom:12px}
   .maplibregl-ctrl-bottom-left{bottom:0!important;left:420px!important}
 }
