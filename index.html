@@ -55,6 +55,7 @@
     <ol id="tiles"></ol>
     <ol id="path"></ol>
     <p id="more"></p>
+    <p id="by" class="hint" hidden>길찾기 제공: TMAP</p>
   </section>
   <p id="safe">참고용 예측이에요. 건널 때는 꼭 실제 신호를 확인하세요.</p>
 </main>
@@ -86,10 +87,12 @@
   <form method="dialog">
     <h2>설정</h2>
     <button id="editBody" type="button">성별·키 바꾸기</button>
-    <h3>실시간 신호 연결</h3>
-    <p>공개된 실시간 보행신호는 서울·울산 일부뿐이에요. 다른 지역은 직접 잰 값으로 예측하니 비워 두세요.</p>
-    <label>공공데이터포털 인증키 (Decoding)<input id="key" type="password" autocomplete="off"></label>
-    <label>서울 중계 주소<input id="proxy" type="url" placeholder="https://….workers.dev" autocomplete="off"></label>
+    <h3>인증키 연결 (선택)</h3>
+    <p>비워 두어도 길찾기와 신호 예측은 쓸 수 있어요. 넣으면 아래가 바뀌어요.</p>
+    <label>TMAP 앱 키<small>길찾기·장소 검색·주소를 TMAP으로 바꿔요</small><input id="tmap" type="password" autocomplete="off"></label>
+    <label>브이월드 인증키<small>배경지도를 국토교통부 지도로 바꿔요</small><input id="vworld" type="password" autocomplete="off"></label>
+    <label>공공데이터포털 인증키 (Decoding)<small>실시간 신호를 받아요. 울산과 서울 일부에만 있어요</small><input id="key" type="password" autocomplete="off"></label>
+    <label>서울 중계 주소<small>서울 실시간 신호에 필요해요</small><input id="proxy" type="url" placeholder="https://….workers.dev" autocomplete="off"></label>
     <p class="hint">이 기기의 브라우저에만 저장돼요.</p>
     <div class="row"><button value="cancel">취소</button><button id="saveOpt" type="button" class="dark">저장</button></div>
   </form>

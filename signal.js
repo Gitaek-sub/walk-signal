@@ -266,6 +266,13 @@ export function crossingsOn(route, nodes, pins = [], skip = new Set(), force = n
 }
 export const idOf = (p) => p[1].toFixed(5) + ',' + p[0].toFixed(5);
 
+// 두 자료의 횡단보도 위치를 합칩니다. more의 점은 base의 점이 약 20m 안에 없을 때만 더합니다
+export function join(base, more) {
+  const cell = (p, dx = 0, dy = 0) => `${Math.round(p[0] / 2e-4) + dx},${Math.round(p[1] / 2e-4) + dy}`, near = new Set();
+  if (more.length) for (const p of base) for (const dx of [-1, 0, 1]) for (const dy of [-1, 0, 1]) near.add(cell(p, dx, dy));
+  return [...base, ...more.filter((p) => !near.has(cell(p))).map((p) => [p[0], p[1]])];
+}
+
 // ---------- 검색 자동완성 ----------
 // Photon 응답 → [{name, sub, p}]. 장소 → 도로 → 버스정류장 순서.
 // 같은 역은 승강장·출입구별로, 같은 도로는 구간별로 여러 번 나오므로 하나로 묶습니다 (장소·정류장 400m, 도로는 같은 도시)
@@ -357,3 +364,36 @@ export function split(r, along) {
   return i < 1 ? [[], r.coords] : [[...r.coords.slice(0, i), p], [p, ...r.coords.slice(i)]];
 }
 export const along = (r, a) => pointAt(r.coords, r.cum, Math.max(0, Math.min(r.length, a)));
+
+// ---------- TMAP (인증키를 넣은 경우) ----------
+// 응답 형식: https://tmapapi.tmapmobility.com/webservice/docs/tmapRoutePedestrianDoc.html
+// 보행자 경로 → {coords, uses, turns: [{i, name}], walks: 횡단보도 가운데 점}. facilityType 15 횡단보도, 17·20 계단 / turnType 211~217 횡단보도
+export function tmapRoute(json) {
+  const coords = [], uses = [], turns = [], walks = []; let turn = null;
+  for (const { geometry: g, properties: a } of json?.features || []) {
+    if (g.type === 'Point') { turn = { i: Math.max(0, coords.length - 1), name: '', type: +a.turnType }; if (coords.length) turns.push(turn); continue; }
+    const f = +a.facilityType, name = a.facilityName || '';
+    const cross = f === 15 || (turn?.type >= 211 && turn.type <= 217 && a.distance < 40);
+    const use = cross ? 'pedestrian_crossing' : /계단/.test(name) || ([17, 20].includes(f) && !/보행자도로/.test(name)) ? 'steps' : 'sidewalk';
+    if (turn && !turn.name) turn.name = a.name || '';
+    const c = g.coordinates.map((p) => p.map(Number));
+    for (const p of c) { const l = coords.at(-1); if (l && l[0] === p[0] && l[1] === p[1]) continue; if (l) uses.push(use); coords.push(p); }
+    if (cross && c.length > 1) { const cum = cumulative(c); walks.push(pointAt(c, cum, cum.at(-1) / 2)); }
+    turn = turn && { ...turn, type: 0 };
+  }
+  uses.push(uses.at(-1) || 'sidewalk');
+  return { coords, uses, turns: turns.map(({ i, name }) => ({ i, name })), walks };
+}
+// TMAP과 우리 횡단보도 자료는 좌표가 조금 다르므로, 횡단보도마다 25m 안의 가장 가까운 신호를 짝지어 id를 돌려줍니다
+export const matched = (walks, list) => (walks || []).flatMap((w) => {
+  const x = list.filter((v) => Math.abs(v.p[1] - w[1]) < 3e-4).map((v) => [meters(w, v.p), v.id]).sort((a, b) => a[0] - b[0])[0];
+  return x && x[0] <= 25 ? [x[1]] : [];
+});
+export const tmapPlaces = (json) => (json?.searchPoiInfo?.pois?.poi || []).map((a) => {
+  const pair = (k) => [+a[k + 'Lon'], +a[k + 'Lat']], road = [].concat(a.newAddressList?.newAddress || [])[0]?.fullAddressRoad;
+  return { name: a.name, p: ['pns', 'front', 'noor'].map(pair).find(([x, y]) => x > 124 && y > 33), sub: [a.lowerBizName || a.middleBizName, road || [a.upperAddrName, a.middleAddrName, a.lowerAddrName, a.firstNo].filter(Boolean).join(' ')].filter(Boolean).join(' · ') };
+}).filter((x) => x.p);
+export function tmapAddress(json) {
+  const a = json?.addressInfo; if (!a) return null;
+  return { addr: [a.roadName, a.roadName && a.buildingIndex].filter(Boolean).join(' '), area: [a.city_do, a.gu_gun, a.eup_myun || a.legalDong].filter(Boolean).join(' '), name: a.buildingName || '' };
+}

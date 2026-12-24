@@ -163,6 +163,7 @@ button.round svg{stroke-linejoin:round}button.round.on{color:#e69500}button.roun
 .row{display:flex;flex-wrap:wrap;gap:8px;margin-top:14px}.row button{flex:1;white-space:nowrap}
 
 dialog{width:min(440px,calc(100% - 24px));max-height:calc(100% - 24px);padding:20px;border:0;border-radius:20px;color:inherit}
+label small{display:block;font-weight:500;color:var(--sub)}
 dialog::backdrop{background:#0008}
 dialog h2{font-size:22px;font-weight:800;margin-bottom:6px}
 dialog label{display:block;margin-top:14px;font-weight:700}
@@ -189,6 +190,7 @@ dialog input{width:100%;height:48px;margin-top:6px;padding:0 12px;border:2px sol
   #top{right:auto;width:400px}
   #found{right:auto;width:420px}
   #sheet{right:auto;left:10px;bottom:12px;width:400px;max-height:calc(100% - 160px);border-radius:20px;height:auto!important}
+  body.plan:not(.nav) #sheet[data-snap=half]{max-height:calc(100% - 160px)}
   #grab::before{visibility:hidden}#grab{height:14px;min-height:14px;pointer-events:none}
   #locate{bottom:12px}
   .maplibregl-ctrl-bottom-left{bottom:0!important;left:420px!important}

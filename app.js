@@ -1,5 +1,5 @@
 import * as S from './signal.js';
-import { map, ready, placeAt, around, named } from './map.js';
+import { map, ready, placeAt, around, named, setBase, showBase } from './map.js';
 
 const SHARE = ''; // 공유 서버(worker/share.js) 주소. 비어 있으면 공유 기능이 보이지 않습니다
 const $ = (id) => document.getElementById(id);
@@ -22,7 +22,7 @@ const skip = new Set(db.get('skip', []));      // 경로에서 뺀 곳
 const force = new Set(db.get('force', []));    // 경로에 넣은 곳
 let saved = db.get('saved', []);               // 저장한 장소 [{name, sub, p, tag: '집'|'회사'|없음}]
 let recent = db.get('recent', []);             // 최근에 고른 장소
-let opt = { key: '', proxy: '', ...db.get('opt', {}) };
+let opt = { key: '', proxy: '', tmap: '', vworld: '', ...db.get('opt', {}) };
 let flat = db.get('flat', false), voice = db.get('voice', true); // 계단 피하기, 음성 안내
 let body = db.get('body', null);               // {sex: 'm'|'f', cm}
 let pace = S.paces(body?.sex, body?.cm || 168), speed = pace.walk; // speed: 안내 중 GPS로 다듬는 평소 걸음
@@ -57,7 +57,7 @@ ready.then(() => {
   map.addLayer({ id: 'route', type: 'line', source: 'route', layout: round, paint: { 'line-color': '#2f66ff', 'line-width': w(5, 12) } }, under);
   map.addLayer({ id: 'chev', type: 'symbol', source: 'route', minzoom: 14, layout: { 'symbol-placement': 'line', 'symbol-spacing': 70, 'icon-image': 'chev', 'icon-allow-overlap': true, 'icon-ignore-placement': true, 'icon-size': w(0.6, 1) } }, under);
   map.addLayer({ id: 'cross', type: 'symbol', source: 'cross', minzoom: 15, layout: { 'icon-image': ['case', ['get', 'has'], 'lamp-on', 'lamp'], 'icon-size': ['interpolate', ['linear'], ['zoom'], 15, 0.42, 18, 0.85], 'icon-allow-overlap': true } });
-  drawNodes(); drawRoute();
+  drawNodes(); drawRoute(); if (opt.vworld) setBase(opt.vworld);
 });
 map.on('click', (e) => {
   if (aim || e.originalEvent.target.closest?.('.sig')) return;
@@ -79,7 +79,14 @@ function drawRoute() {
   map.getSource('done').setData(line(a)); map.getSource('route').setData(line(b));
   map.getSource('alts').setData({ type: 'FeatureCollection', features: nav ? [] : routes.flatMap((r, i) => (r === route ? [] : [{ ...line(r.coords), properties: { i } }])) });
 }
-fetch('data/crossings.json').then((r) => r.json()).then((d) => { nodes = d; findExtra(); drawNodes(); if (route) refreshCrossings(); }).catch(() => say('횡단보도 자료를 불러오지 못했어요.'));
+// cycles: 공공데이터(전국횡단보도표준데이터)의 [경도, 위도, 초록, 빨강]. 길이가 빈 곳은 [경도, 위도]만 있습니다.
+// 켜지는 시각은 없어서 예측에는 쓰지 않고, 잴 때 미리 채워 줍니다. OSM에 없는 횡단보도(20m 안에 없음)는 위치도 더합니다
+let cycles = [];
+const cycleAt = (p) => cycles.filter((c) => c[2] && Math.abs(c[1] - p[1]) < 3e-4).map((c) => [S.meters(p, c), c]).filter(([d]) => d <= 20).sort((a, b) => a[0] - b[0])[0]?.[1];
+Promise.all(['crossings', 'cycles'].map((f) => fetch(`data/${f}.json`).then((r) => r.json()).catch(() => null))).then(([d, c]) => {
+  if (!d) say('횡단보도 자료를 불러오지 못했어요.');
+  cycles = c || []; nodes = S.join(d || [], cycles); findExtra(); drawNodes(); if (route) refreshCrossings();
+});
 
 const dot = (cls, html = '') => { const e = document.createElement('div'); e.className = cls; e.innerHTML = html; return e; };
 const PIN = '<svg viewBox="0 0 34 44"><path d="M17 43S32 27 32 16.5a15 15 0 1 0-30 0C2 27 17 43 17 43z"/><circle cx="17" cy="16.5" r="6"/></svg>';
@@ -92,6 +99,18 @@ async function get(url, body, head) {
   if (!r.ok) throw new Error(r.status);
   return r.json();
 }
+
+// TMAP 인증키를 넣으면 길찾기·장소 검색·주소를 TMAP에서 받고, 실패하면 아래의 공용 서버로 돌아갑니다
+let tmapOff = false;                           // 키가 틀렸거나 하루 사용량이 끝나면 설정을 다시 저장할 때까지 쓰지 않습니다
+const useTmap = () => !!opt.tmap && !tmapOff;
+async function tmap(path, q, body) {
+  const r = await fetch(`https://apis.openapi.sk.com/tmap/${path}?` + new URLSearchParams({ version: 1, ...q }), { signal: AbortSignal.timeout(10e3), headers: { appKey: opt.tmap, ...(body && { 'Content-Type': 'application/json' }) }, ...(body && { method: 'POST', body: JSON.stringify(body) }) });
+  if ([401, 403, 429].includes(r.status)) { tmapOff = true; warn(r.status === 429 ? '오늘 쓸 수 있는 TMAP 사용량이 끝났어요. 기본 길찾기로 계속해요.' : 'TMAP 인증키가 맞지 않아요. 설정에서 확인하세요. 우선 기본 길찾기로 계속해요.'); }
+  if (!r.ok) throw new Error(r.status);
+  return r.status === 204 ? null : r.json();   // 204: 결과 없음
+}
+function warn(t) { say(t); setTimeout(() => $('msg').textContent === t && say(''), 8000); }
+const tmapFind = (q) => { const [lon, lat] = org() || map.getCenter().toArray(); return tmap('pois', { searchKeyword: q, count: 12, reqCoordType: 'WGS84GEO', resCoordType: 'WGS84GEO', centerLon: lon.toFixed(2), centerLat: lat.toFixed(2) }).then(S.tmapPlaces); };
 
 // ---------- 찾기 ----------
 let field = null, items = [];                  // 어느 칸을 채우는 중인지: null(그냥 찾기) | from | to | 집 | 회사
@@ -142,7 +161,7 @@ $('search').onsubmit = async (e) => {
   try {
     const c = org() || map.getCenter().toArray(), u = new URLSearchParams({ q, format: 'jsonv2', limit: 8, countrycodes: 'kr', 'accept-language': 'ko' });
     if (org() || map.getZoom() > 9) u.set('viewbox', [c[0] - 0.3, c[1] + 0.3, c[0] + 0.3, c[1] - 0.3].map((v) => v.toFixed(1)).join()); // 대략적인 위치만 보냅니다
-    const r = (await get('https://nominatim.openstreetmap.org/search?' + u)).map((x) => ({ name: x.name || x.display_name.split(',')[0], sub: x.display_name.split(', ').slice(1, -2).reverse().join(' '), p: [+x.lon, +x.lat] }));
+    const r = (useTmap() && await tmapFind(q).catch(() => null)) || (await get('https://nominatim.openstreetmap.org/search?' + u)).map((x) => ({ name: x.name || x.display_name.split(',')[0], sub: x.display_name.split(', ').slice(1, -2).reverse().join(' '), p: [+x.lon, +x.lat] }));
     if (n === typing) showPlaces(merge(here, r), here.length + r.length ? '' : '찾는 곳이 없어요. 다른 이름으로 찾거나 지도에서 고르세요.');
   } catch { if (n === typing) showPlaces(here, '검색 서버가 응답하지 않아요. 잠시 뒤 다시 하거나 지도에서 고르세요.'); }
 };
@@ -158,7 +177,7 @@ $('q').oninput = () => { // 입력이 멈추면 부르고, 늦게 온 이전 답
   wait = setTimeout(async () => {
     const [lon, lat] = org() || map.getCenter().toArray(), u = new URLSearchParams({ q, limit: 15, bbox: '124.5,33,131,38.7' });
     if (org() || map.getZoom() > 9) { u.set('lon', lon.toFixed(1)); u.set('lat', lat.toFixed(1)); } // 대략적인 위치만 보냅니다
-    const r = await get('https://photon.komoot.io/api/?' + u).then((d) => S.places(d, q)).catch(() => null); // 실패해도 확인을 눌러 검색할 수 있습니다
+    const r = (useTmap() && await tmapFind(q).catch(() => null)) || await get('https://photon.komoot.io/api/?' + u).then((d) => S.places(d, q)).catch(() => null); // 실패해도 확인을 눌러 검색할 수 있습니다
     if (r) known.set(q, r);
     if (n === typing) showPlaces(merge(here, r || []), here.length || r?.length ? '' : '자동완성에 없어요. 키보드의 검색을 누르면 더 넓게 찾아요.');
   }, 300);
@@ -290,6 +309,11 @@ async function osrm(a, b) { // Valhalla가 멈췄을 때 쓰는 예비 서버. �
   const { routes: [r] } = await get(`https://routing.openstreetmap.de/routed-foot/route/v1/foot/${a};${b}?steps=true&geometries=polyline6&overview=full`);
   return shape('추천', r.geometry, (c, cum) => r.legs[0].steps.slice(0, -1).map((s) => ({ along: S.project(c, cum, s.maneuver.location).along, name: s.name })));
 }
+async function tmapWalk(kind, searchOption, a, b) { // 0 추천, 4 큰길 우선, 10 최단, 30 최단 + 계단 제외
+  const t = S.tmapRoute(await tmap('routes/pedestrian', {}, { startX: a[0], startY: a[1], endX: b[0], endY: b[1], startName: encodeURIComponent('출발'), endName: encodeURIComponent('도착'), reqCoordType: 'WGS84GEO', resCoordType: 'WGS84GEO', searchOption }));
+  const cum = S.cumulative(t.coords); if (!(cum.at(-1) > 0)) throw new Error('빈 응답');
+  return { ...t, kind, cum, length: cum.at(-1), turns: t.turns.map((x) => ({ along: cum[x.i], name: x.name })), cross: [], steps: [], traced: 'ok' };
+}
 async function trace(r) { // 구간별 보도·횡단보도·차도 구분. 실패해도 길안내는 되고, 횡단보도 자동 찾기만 빠집니다
   if (r.traced) return;
   const t = await get(V + 'trace_attributes', { encoded_polyline: r.encoded, shape_match: 'edge_walk', costing: 'pedestrian', filters: { attributes: ['edge.use', 'edge.begin_shape_index', 'edge.end_shape_index'], action: 'include' } }).catch(() => null);
@@ -302,18 +326,25 @@ async function makeRoute(keepNav) {
   if (S.meters(a, b) < 15) return say('출발지와 도착지가 거의 같은 곳이에요.');
   if (!keepNav) { route = null; routes = []; drawRoute(); say('걷는 길을 찾고 있어요…'); render(); }
   const ask = (o, more) => get(V + 'route', { locations: [ll(a), ll(b)], costing: 'pedestrian', costing_options: { pedestrian: { walking_speed: 4.5, ...(flat && { step_penalty: 900 }), ...o } }, units: 'kilometers', ...more });
-  let list;
-  try { const d = await ask({}, keepNav ? {} : { alternates: 2 }); list = [fromTrip('추천')(d.trip), ...(d.alternates || []).map((x) => fromTrip('다른 길')(x.trip))]; }
+  let list = useTmap() && await tmapWalk('추천', flat ? 30 : 0, a, b).then((r) => [r]).catch(() => null);
+  if (!list) try { const d = await ask({}, keepNav ? {} : { alternates: 2 }); list = [fromTrip('추천')(d.trip), ...(d.alternates || []).map((x) => fromTrip('다른 길')(x.trip))]; }
   catch { list = await osrm(a, b).then((r) => [r]).catch(() => null); }
   if (stale()) return;
   if (!list?.[0]?.length) return say('걷는 길을 찾지 못했어요. 잠시 뒤 다시 하거나 가까운 다른 곳을 골라 보세요.');
-  routes = list.filter((r) => r.length < list[0].length * 1.4); route = routes[0]; progress = 0; last = null; off = 0; told.clear(); say('');
+  routes = list.filter((r) => r.length < list[0].length * 1.4); route = routes[0]; progress = 0; last = null; off = 0; told.clear(); if (!$('msg').textContent.startsWith('TMAP') && !$('msg').textContent.startsWith('오늘')) say('');
   settle(route); drawRoute(); render(); if (!keepNav) fit();
   // 공용 서버라서 하나씩 차례로 묻습니다: 고른 길의 횡단보도 → 최단 거리 → 나머지 길
   await trace(route); if (stale()) return;
   refreshCrossings();
   if (route.traced === 'fail') say('횡단보도를 자동으로 찾지 못했어요. 지도에서 직접 넣으세요.');
   if (keepNav) return;
+  if (route.walks) {
+    for (const [kind, o] of flat ? [] : [['최단 거리', 10], ['큰길 위주', 4]]) {
+      const r = await tmapWalk(kind, o, a, b).catch(() => null); if (stale()) return;
+      if (r && routes.every((x) => Math.abs(x.length - r.length) > r.length * 0.02)) { settle(r); routes = [...routes, r]; drawRoute(); render(); }
+    }
+    return sync();
+  }
   const short = await ask({ shortest: true }).then((d) => fromTrip('최단 거리')(d.trip)).catch(() => null); if (stale()) return;
   if (short && short.length < Math.min(...routes.map((r) => r.length)) * 0.97) { routes = [routes[0], short, ...routes.slice(1)].slice(0, 3); drawRoute(); }
   routes.filter((r) => r.kind === '다른 길').forEach((r, i) => { if (i) r.kind += ` ${i + 1}`; });
@@ -323,7 +354,7 @@ async function makeRoute(keepNav) {
 const fit = () => map.fitBounds(route.coords.reduce((b, c) => b.extend(c), new maplibregl.LngLatBounds(route.coords[0], route.coords[0])), { bearing: 0, padding: wide() ? { top: 60, bottom: 60, left: 450, right: 60 } : { top: 170, bottom: innerHeight * 0.46 + 20, left: 50, right: 50 }, maxZoom: 17 }) && setFollow(false);
 function choosePath(r) { if (!r || r === route) return; route = r; progress = 0; last = null; told.clear(); refreshCrossings(); drawRoute(); fit(); }
 $('cards').onclick = (e) => { const b = e.target.closest('[data-r]'); if (b) choosePath(routes[b.dataset.r]); else if (e.target.closest('#flat')) { flat = !flat; db.set('flat', flat); makeRoute(); } };
-function settle(r) { r.cross = S.crossingsOn(r, [...nodes, ...extra], pins, skip, force); r.steps = S.steps(r); }
+function settle(r) { r.cross = S.crossingsOn(r, [...nodes, ...extra], pins, skip, r.walks ? new Set([...force, ...S.matched(r.walks, all())]) : force); r.steps = S.steps(r); }
 function refreshCrossings() { routes.forEach(settle); if (route && !routes.includes(route)) settle(route); render(); poll(); sync(); }
 
 // ---------- 안내 ----------
@@ -352,7 +383,7 @@ function announce(t) { // 60m 앞과 15m 앞에서 한 번씩, 긴 직진은 처
   talk(!now ? act : !now.on ? `${Math.ceil(now.left)}초 뒤 초록불이에요` : now.left < S.NEED ? '초록불이 곧 끝날 시간이에요. 다음 신호에 건너세요' : '지금 초록불일 시간이에요. 신호를 확인하고 건너세요');
 }
 const canNav = () => !!me && !sim && (!from || S.meters(me, from.p) < 60); // 지금 서 있는 곳에서 출발하는 길인지
-function begin(first) { nav = true; last = null; told.clear(); mode('nav', true); setSnap('half'); setFollow(true); talk(first); keepAwake(); drawRoute(); render(); }
+function begin(first) { nav = true; showBase(false); last = null; told.clear(); mode('nav', true); setSnap('half'); setFollow(true); talk(first); keepAwake(); drawRoute(); render(); }
 $('go').onclick = () => { // 음성·나침반·화면 유지는 누르는 순간 바로 불러야 아이폰이 막지 않습니다
   if (nav) { const back = !!sim; stopNav(); render(); if (back) fit(); return; }
   if (!canNav()) return preview();
@@ -369,7 +400,7 @@ function preview() {
 }
 function stopNav() {
   if (!nav) return;
-  nav = false; mode('nav', false); window.speechSynthesis?.cancel(); map.easeTo({ bearing: 0, duration: 300 });
+  nav = false; showBase(true); mode('nav', false); window.speechSynthesis?.cancel(); map.easeTo({ bearing: 0, duration: 300 });
   if (sim) { clearInterval(sim.id); const { real, was } = sim; from = sim.from; sim = null; progress = 0; me = was; if (from) fromMark.setLngLat(from.p).addTo(map); if (real) onFix(real); else drawMe(); }
   setFollow(false); drawRoute();
 }
@@ -407,17 +438,18 @@ async function lookUp(x) { // 가까운 장소 이름은 지도 자료에서 바
   const k = x.p.map((v) => v.toFixed(5)).join();
   if (!asks.has(k)) {
     await new Promise((ok) => setTimeout(ok, 300)); if (picked !== x && to !== x && from !== x) return;
-    const r = await get(`https://nominatim.openstreetmap.org/reverse?format=jsonv2&zoom=18&accept-language=ko&lon=${x.p[0]}&lat=${x.p[1]}`).then((d) => S.address(d, x.p)).catch(() => null);
+    const r = (useTmap() && await tmap('geo/reversegeocoding', { lon: x.p[0], lat: x.p[1], coordType: 'WGS84GEO', addressType: 'A10' }).then(S.tmapAddress).catch(() => null))
+      || await get(`https://nominatim.openstreetmap.org/reverse?format=jsonv2&zoom=18&accept-language=ko&lon=${x.p[0]}&lat=${x.p[1]}`).then((d) => S.address(d, x.p)).catch(() => null);
     if (r) asks.set(k, r);
   }
   const r = asks.get(k);
-  x.addr ||= r?.addr; x.area = r?.area; x.asked = r ? '주소가 등록되지 않은 곳이에요' : '주소를 불러오지 못했어요'; if (picked === x) label(x); render();
+  x.name ||= r?.name; x.addr ||= r?.addr; x.area = r?.area; x.asked = r ? '주소가 등록되지 않은 곳이에요' : '주소를 불러오지 못했어요'; if (picked === x) label(x); render();
 }
 const label = (x) => { pickMark.getElement().lastChild.textContent = titleOf(x); };
 function pick(x, fly) {
   // 누른 자리에 물결이 퍼지고 핀이 꽂힙니다. 횡단보도면 테두리가 남습니다
   ping.getElement().classList.toggle('keep', !!x.cross); ping.setLngLat(x.p).addTo(map);
-  picked = x; setSnap('half'); if (!x.cross && !x.asked) lookUp(x);
+  picked = x; setSnap('half'); if (!x.cross && !x.asked && !(x.name && x.sub)) lookUp(x);
   if (x.cross) pickMark.remove(); else { label(x); pickMark.setLngLat(x.p).addTo(map); }
   render(); setFollow(false); size();
   if (fly) map.easeTo({ center: x.p, zoom: Math.max(map.getZoom(), 16.5), offset: lift(), duration: 500 }); else map.panTo(x.p, { offset: lift(), duration: 350 });
@@ -511,7 +543,10 @@ function signalOf(id, t) {
   if (l && t - l.t < 60e3 && (t < l.sig.end || len)) return { sig: { ...l.sig, ...len }, src: l.sure ? '실시간' : '실시간 · 방향 추정', weak: !l.sure };
   const pub = a && !a.sig.stale && { sig: a.sig, weak: a.weak, src: a.clash ? '사람마다 잰 값이 달라요' : `${a.devs}명이 ${a.weak ? '잰 값 · 검증 전' : `확인 · 오차 ±${Math.ceil(a.sig.err)}초`}` };
   if (pub && (!pub.weak || !sig || sig.stale) && !(sig?.verified && !sig.stale)) return pub;
-  if (!sig) return { none: a ? '잰 시각과 많이 달라서 다시 맞춰야 해요' : recs[id]?.length || shared[id] ? '이 시간대는 아직 재지 않았어요' : '신호 정보가 없어요' };
+  if (!sig) {
+    const c = cycleAt(pointOf(id));
+    return { none: a ? '잰 시각과 많이 달라서 다시 맞춰야 해요' : recs[id]?.length || shared[id] ? '이 시간대는 아직 재지 않았어요' : c ? `초록불 ${span(c[2])}, 빨간불 ${span(c[3])}인 곳이에요. 바뀌는 순간에 한 번만 누르면 예측할 수 있어요` : '신호 정보가 없어요' };
+  }
   if (sig.stale) return { none: '잰 시각과 많이 달라서 다시 맞춰야 해요' };
   const when = sig.days === 0 ? '오늘 잰 값' : sig.verified ? `다른 날 ${r.days}번 일치` : `${sig.days}일 전 잰 값 · 검증 전`;
   return { sig, src: sig.verified ? `${when} · 오차 ±${Math.ceil(sig.err)}초` : when, weak: !sig.verified };
@@ -681,11 +716,11 @@ function render() {
     put($('tiles'), f.out.map(([x, p]) => tile(x, p)).join(''));
     put($('cards'), nav ? '' : routes.map((r, i) => {
       const g = r === route ? f : forecast(r, 0, t);
-      return `<button type="button" data-r="${i}" aria-pressed="${r === route}"><b>${r.kind}</b><strong>${mins(g.sec)}</strong><small>${dist(r.length)}${r.cross.length || r.traced === 'ok' ? (r.cross.length ? ` · 신호 ${r.cross.length}곳` : ' · 신호 없음') : ''}${r.uses.includes('steps') ? ' · 계단' : ''}</small></button>`;
+      return `<button type="button" data-r="${i}" aria-pressed="${r === route}"><b>${r.kind}</b><strong>${mins(g.sec)}</strong><small>${dist(r.length)}${r.cross.length || r.traced === 'ok' ? (r.cross.length ? ` · 신호 ${r.cross.length}곳` : ' · 신호 자료 없음') : ''}${r.uses.includes('steps') ? ' · 계단' : ''}</small></button>`;
     }).join('') + `<button type="button" id="flat" aria-pressed="${flat}">계단<br>피하기</button>`);
     $('go').textContent = nav ? (sim ? '미리 보기 끝내기' : '안내 종료') : canNav() ? '안내 시작' : '미리 걸어보기';
-    $('demo').hidden = nav || !canNav();
-    $('more').textContent = list.length || route.traced !== 'ok' ? '' : '이 길에서 신호 횡단보도를 찾지 못했어요. 건너는 곳을 지도에서 눌러 추가하세요.';
+    $('demo').hidden = nav || !canNav(); $('by').hidden = !route.walks;
+    $('more').textContent = list.length || route.traced !== 'ok' ? '' : '지도 자료에 이 길의 신호등이 없어요. 실제로는 있을 수 있으니, 건너는 곳을 지도에서 눌러 추가하세요.';
     if ($('path').offsetParent) put($('path'), route.steps.map((s, i) => { const h = S.phrase(s, markOf(s)), n = route.steps[i + 1]; return `<li${nav && s.along <= progress && (!n || n.along > progress) ? ' class="on"' : ''}><button type="button" data-s="${i}">${icon(s.kind)}<span>${esc(h.main)}<small>${esc(h.sub)}</small></span>${n ? `<em>${dist(n.along - s.along)}</em>` : ''}</button></li>`; }).join(''));
     if (nav) {
       const i = route.steps.findIndex((s) => s.kind !== 'start' && s.along > progress - 5), s = route.steps[i] || route.steps.at(-1), h = S.phrase(s, markOf(s)), n = route.steps[i + 1];
@@ -719,10 +754,11 @@ setInterval(() => { if (!document.hidden) render(); }, 250);
 let draft, target;
 function openMeasure(x) {
   target = x; const r = S.findRecord(recs[x.id], Date.now());
-  draft = { taps: [], green: r?.green, red: r?.red };
-  $('inG').value = r ? Math.round(r.green) : ''; $('inR').value = r ? Math.round(r.red) : '';
+  const c = !r && cycleAt(x.p);
+  draft = { taps: [], green: r?.green ?? c?.[2], red: r?.red ?? c?.[3] };
+  $('inG').value = draft.green ? Math.round(draft.green) : ''; $('inR').value = draft.red ? Math.round(draft.red) : '';
   $('shareBox').hidden = !SHARE; $('share').checked = db.get('share', false);
-  $('wipe').hidden = !recs[x.id]; $('since').textContent = r ? '바뀌는 순간에 한 번만 누르면 다시 맞춰져요.' : ''; $('measure').showModal();
+  $('wipe').hidden = !recs[x.id]; $('since').textContent = r ? '바뀌는 순간에 한 번만 누르면 다시 맞춰져요.' : c ? '공공데이터에 있는 길이를 넣어 뒀어요. 실제와 같으면 바뀌는 순간에 한 번만 누르세요.' : ''; $('measure').showModal();
 }
 const press = (on) => () => {
   const t = Date.now(), before = draft; draft = S.tap(draft, on, t);
@@ -751,10 +787,12 @@ $('wipe').onclick = () => { // 공유한 값도 함께 지웁니다
   else { out = out.filter((x) => x.id !== id); db.set('out', out); }
 };
 
-$('opt').onclick = () => { $('key').value = opt.key; $('proxy').value = opt.proxy; $('settings').showModal(); };
+$('opt').onclick = () => { for (const k of ['key', 'proxy', 'tmap', 'vworld']) $(k).value = opt[k]; $('settings').showModal(); };
 $('saveOpt').onclick = () => {
   if (!$('proxy').reportValidity()) return;
-  opt = { ...opt, key: $('key').value.trim(), proxy: $('proxy').value.trim().replace(/\/$/, '') }; db.set('opt', opt); spots = null; spotsAt = 0; $('settings').close(); poll();
+  const old = opt.vworld;
+  opt = { key: $('key').value.trim(), proxy: $('proxy').value.trim().replace(/\/$/, ''), tmap: $('tmap').value.trim(), vworld: $('vworld').value.trim() }; db.set('opt', opt); tmapOff = false;
+  if (opt.vworld !== old) setBase(opt.vworld).then((ok) => { if (!ok) say('브이월드 인증키가 맞지 않아요. 키와 등록한 주소를 확인하세요.'); }); spots = null; spotsAt = 0; $('settings').close(); poll();
 };
 
 function askBody() { $('cm').value = body?.cm ?? ''; if (body) $('body').querySelector(`[value=${body.sex}]`).checked = true; $('body').showModal(); }

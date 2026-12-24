@@ -202,3 +202,29 @@ test('주소: 떨어진 번지에는 부근을 붙이고, 도로가 없으면 �
   assert.deepEqual(S.address({ lat: '35', lon: '127', address: { village: '가리', county: '나군' } }, [127, 35]), { addr: '', area: '나군 가리' });
   assert.equal(S.address({ error: 'x' }, [127, 35]), null);
 });
+
+test('TMAP 보행자 경로: 횡단보도·계단·거리 이름을 읽고 가까운 신호와 짝짓는다', () => {
+  const pt = (c, turnType, pointType = 'GP') => ({ geometry: { type: 'Point', coordinates: c }, properties: { turnType, pointType } });
+  const ln = (cs, o) => ({ geometry: { type: 'LineString', coordinates: cs }, properties: { distance: 20, ...o } });
+  const A = [127, 37], B = [127, 37.001], C = [127.0002, 37.001], D = [127.0002, 37.002], F = [127.0002, 37.0021];
+  const r = S.tmapRoute({ features: [pt(A, 200, 'SP'), ln([A, B], { name: '가로', facilityType: '11', facilityName: '' }), pt(B, 213), ln([B, C], { name: '나로', facilityType: '15' }),
+    pt(C, 12), ln([C, D], { name: '다로', facilityType: '17', facilityName: '일반보행자도로' }), ln([D, F], { facilityType: '17', facilityName: '계단' }), pt(F, 201, 'EP')] });
+  assert.deepEqual(r.coords, [A, B, C, D, F]);
+  assert.deepEqual(r.uses, ['sidewalk', 'pedestrian_crossing', 'sidewalk', 'steps', 'steps']);
+  assert.deepEqual(r.turns.slice(0, 2), [{ i: 1, name: '나로' }, { i: 2, name: '다로' }]);
+  assert.deepEqual(S.matched(r.walks, [{ id: 'far', p: [127.0001, 37.0013] }, { id: 'near', p: [127.0001, 37.0011] }]), ['near']);
+  assert.deepEqual(S.matched(r.walks, [{ id: 'far', p: [127.0001, 37.002] }]), []);
+});
+
+test('TMAP 장소·주소: 보행자 입구 좌표를 먼저 쓰고, 빈 응답도 견딘다', () => {
+  const [x] = S.tmapPlaces({ searchPoiInfo: { pois: { poi: [{ name: '시청', pnsLat: '37.1', pnsLon: '127.1', noorLat: '37.2', noorLon: '127.2', middleBizName: '공공', newAddressList: { newAddress: [{ fullAddressRoad: '서울 중구 세종대로 110' }] } }, { name: '좌표 없음' }] } } });
+  assert.deepEqual(x, { name: '시청', p: [127.1, 37.1], sub: '공공 · 서울 중구 세종대로 110' });
+  assert.deepEqual(S.tmapPlaces(null), []);
+  assert.deepEqual(S.tmapAddress({ addressInfo: { city_do: '서울시', gu_gun: '마포구', eup_myun: '', legalDong: '상수동', roadName: '강남대로', buildingIndex: '11-11', buildingName: '' } }), { addr: '강남대로 11-11', area: '서울시 마포구 상수동', name: '' });
+  assert.equal(S.tmapAddress(null), null);
+});
+
+test('횡단보도 자료 합치기: 20m 안에 이미 있으면 더하지 않는다', () => {
+  assert.deepEqual(S.join([[127, 37]], [[127.0001, 37.0001, 30, 100], [127.001, 37, 25, 90], [127.002, 37]]), [[127, 37], [127.001, 37], [127.002, 37]]);
+  assert.deepEqual(S.join([[127, 37]], []), [[127, 37]]);
+});

@@ -161,6 +161,24 @@ export function named(q) {
   const k = q.replace(/\s/g, '').toLowerCase(), c = map.getCenter().toArray(), seen = [];
   if (k.length < 2) return [];
   return loaded(0.45).map((x) => ({ ...x, n: x.name.replace(/\s/g, '').toLowerCase(), d: meters(c, x.p) })).filter((x) => x.n.includes(k))
-    .sort((a, b) => b.n.startsWith(k) - a.n.startsWith(k) || a.d - b.d).filter((x) => !seen.some((y) => y.n === x.n && meters(x.p, y.p) < 150) && seen.push(x)).slice(0, 5)
+    .sort((a, b) => (b.n === k) - (a.n === k) || b.n.startsWith(k) - a.n.startsWith(k) || a.d - b.d).filter((x) => !seen.some((y) => y.n === x.n && meters(x.p, y.p) < 150) && seen.push(x)).slice(0, 5)
     .map(({ name, kind, addr, p }) => ({ name, kind, addr, p, sub: [kind, addr].filter(Boolean).join(' · ') }));
 }
+
+// ---------- 브이월드 배경지도 (인증키를 넣은 경우) ----------
+// 틀린 키에도 200과 오류 문서가 오므로, 그림이 오는지 한 장 받아 보고 바꿉니다. 바뀌면 true
+export async function setBase(key) {
+  await ready;
+  if (map.getLayer('vworld')) { map.removeLayer('vworld'); map.removeSource('vworld'); labels(true); }
+  if (!key) return true;
+  const url = (z, y, x) => `https://api.vworld.kr/req/wmts/1.0.0/${encodeURIComponent(key)}/Base/${z}/${y}/${x}.png`;
+  const ok = await fetch(url(7, 50, 109), { signal: AbortSignal.timeout(10e3) }).then((r) => r.ok && /^image/.test(r.headers.get('content-type'))).catch(() => false);
+  if (!ok) return false;
+  map.addSource('vworld', { type: 'raster', tiles: [url('{z}', '{y}', '{x}')], tileSize: 256, minzoom: 6, maxzoom: 19, attribution: '배경지도 © 국토교통부 브이월드' });
+  map.addLayer({ id: 'vworld', type: 'raster', source: 'vworld' }, map.getLayer('acc') ? 'acc' : 'house');
+  labels(false); return true;
+}
+// 브이월드 그림에는 도로·동네 이름이 이미 있으므로 바탕의 이름을 숨깁니다
+const labels = (on) => map.getStyle().layers.filter((l) => l.type === 'symbol' && l.source === 'openmaptiles' && !LAYERS.includes(l.id)).forEach((l) => map.setLayoutProperty(l.id, 'visibility', on ? 'visible' : 'none'));
+// 안내 중에는 지도가 돌아가 그림 속 글자가 뒤집히므로 벡터 지도로 보여 줍니다
+export function showBase(on) { if (map.getLayer('vworld')) { map.setLayoutProperty('vworld', 'visibility', on ? 'visible' : 'none'); labels(!on); } }
