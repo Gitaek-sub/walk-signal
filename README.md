@@ -71,15 +71,21 @@
 
 인증키를 코드나 저장소에 넣지 마세요.
 
-## 전국 횡단보도 자료 넣기 (선택)
+## 공공데이터 횡단보도
 
-[전국횡단보도표준데이터](https://www.data.go.kr/data/15028201/standard.do)에는 지자체가 적은 횡단보도 위치와 초록·빨강 길이가 있어요. 켜지는 시각은 없어서 이것만으로 예측할 수는 없지만, **현장에서 한 번만 눌러도** 예측이 시작돼요. OSM에 빠진 횡단보도도 채워져요.
+[전국횡단보도표준데이터](https://www.data.go.kr/data/15028201/standard.do)(지자체 제공, 2026-12-24에 받음)에서 보행자 신호등이 있는 횡단보도 **14,561곳**을 넣었어요. 그중 **4,714곳**에는 초록·빨강 길이가 있어요. 켜지는 시각은 없어서 이것만으로 예측할 수는 없지만, 길이가 있는 곳은 **현장에서 한 번만 눌러도** 예측이 시작돼요.
+
+- **길이가 있는 지역**: 남양주(1,015곳), 서귀포(733), 하남(663), 양주(439), 의정부(434), 포천(327), 거제(317), 여수(270), 서울 동작구(235), 파주(140), 구리(113), 함평(23), 해남(5). 다른 지역은 위치만 있거나 자료가 없어요.
+- **빠진 곳**: 사이트가 파일을 5만 건으로 제한해요. 자료를 낸 55개 기관 가운데 53곳이 들어 있어요.
+- **버린 자료**: 한 좌표에 3곳 이상 몰린 곳, 같은 좌표에 다른 값이 적힌 곳, 초록 10초·빨강 10초처럼 채워 넣은 길이.
+- **경로에 넣는 기준**: 좌표가 10m쯤 어긋나요. 그래서 걷는 길과 **다른 도로**를 건너는 곳만 "추정"으로 넣고, 나머지는 "가까이에 N곳 더 있어요"라고만 알려요. 건너는 곳이면 지도에서 누르고 **여기로 건넘**을 고르세요.
+- 길이는 하루 중 언제의 값인지 적혀 있지 않아요. 실제와 다르면 직접 재세요.
+
+자료를 새로 받으면 이렇게 바꿔요(CSV·JSON, 여러 파일 가능). `data/cycles.json`이 다시 만들어져요.
 
 ```
 node tools/import_cycles.mjs 받은파일.csv
 ```
-
-`data/cycles.json`이 만들어져요(지금은 비어 있어요). 지역에 따라 빈칸과 틀린 좌표가 많아서, 우리나라 밖 좌표와 같은 좌표에 다른 값이 적힌 곳은 버려요.
 
 ## 신호 시간을 얻는 다른 방법
 
@@ -130,9 +136,9 @@ node tools/import_cycles.mjs 받은파일.csv
 
 - `signal.js` 신호·걸음·경로 계산(순수 함수), `map.js` 지도 바탕과 장소, `app.js` 화면·통신, `style.css`, `index.html`
 - `data/crossings.json` 전국 신호 횡단보도 15,547곳 `[경도, 위도]` (WGS84, OSM 2026-12-22). 갱신: `node tools/build_crossings.mjs`
-- `data/cycles.json` 공공데이터 횡단보도 `[경도, 위도, 초록(초), 빨강(초)]`. 만들기: `node tools/import_cycles.mjs`
+- `data/cycles.json` 공공데이터 횡단보도 `[경도, 위도, 건너는 도로, 초록(초), 빨강(초)]`. 만들기: `node tools/import_cycles.mjs`
 - `worker/seoul.js` 서울 중계, `worker/share.js` 공유 서버, `test/` 시험(`node --test`)
 
 ## 사용한 무료 서비스
 
-지도 [OpenFreeMap](https://openfreemap.org), 가게·시설 [Overture Maps](https://overturemaps.org)(2026년 12월판, 매달 새 판을 자동으로 써요), 경로 [Valhalla(FOSSGIS)](https://valhalla1.openstreetmap.de)와 예비 [OSRM(FOSSGIS)](https://routing.openstreetmap.de), 검색·주소 [Nominatim](https://nominatim.org), 자동완성 [Photon](https://photon.komoot.io), 데이터 © OpenStreetMap contributors(ODbL). 모두 키가 없는 공용 서버라 개인 용도에 알맞아요. 쓰는 사람이 많아지면 자체 서버나 유료 서비스로 바꿔야 해요.
+지도 [OpenFreeMap](https://openfreemap.org), 가게·시설 [Overture Maps](https://overturemaps.org)(2026년 12월판, 매달 새 판을 자동으로 써요), 경로 [Valhalla(FOSSGIS)](https://valhalla1.openstreetmap.de)와 예비 [OSRM(FOSSGIS)](https://routing.openstreetmap.de), 검색·주소 [Nominatim](https://nominatim.org), 자동완성 [Photon](https://photon.komoot.io), 신호 횡단보도 [전국횡단보도표준데이터](https://www.data.go.kr/data/15028201/standard.do)(지방자치단체, 공공데이터포털), 데이터 © OpenStreetMap contributors(ODbL). 모두 키가 없는 공용 서버라 개인 용도에 알맞아요. 쓰는 사람이 많아지면 자체 서버나 유료 서비스로 바꿔야 해요.

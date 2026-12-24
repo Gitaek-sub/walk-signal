@@ -235,20 +235,21 @@ const pointAt = (coords, cum, a) => {
 //  추정(guess): 보도가 지도에 없어 차도 중심선으로 안내될 때, 곧게 지나는 교차로의 옆쪽 횡단보도
 // 차도를 "따라" 걸으며 지나는 점은 그 차도를 가로지르는 횡단보도이므로 넣지 않습니다.
 export function crossingsOn(route, nodes, pins = [], skip = new Set(), force = new Set()) {
-  const { coords, cum, uses } = route, found = [];
+  const { coords, cum, uses, names } = route, found = [];
   const lons = coords.map((c) => c[0]), lats = coords.map((c) => c[1]), m = 1e-3;
   const box = [Math.min(...lons) - m, Math.min(...lats) - m, Math.max(...lons) + m, Math.max(...lats) + m];
-  const add = (id, p, mine) => {
+  const add = (id, p, mine, over) => { // over: 공공데이터에 적힌, 건너는 도로 이름. OSM 점은 undefined
     if (p[0] < box[0] || p[0] > box[2] || p[1] < box[1] || p[1] > box[3]) return;
     const q = project(coords, cum, p); if (q.d > (force.has(id) ? 80 : 30)) return; // 직접 지정한 곳은 넓은 도로를 고려해 더 멀어도 받습니다
     // 점의 바로 앞뒤 구간이 보행로인지 봅니다
     const segs = q.d > 5 ? [] : [q.i - 1, q.i, q.i + 1].filter((i) => i >= 0 && i < coords.length - 1 && cum[i] <= q.along + 1 && cum[i + 1] >= q.along - 1);
-    const foot = segs.filter((i) => ON_FOOT.has(uses[i]));
+    const foot = segs.filter((i) => (over === undefined ? ON_FOOT.has(uses[i]) : uses[i] === 'pedestrian_crossing')); // 공공데이터는 10m쯤 어긋나므로 횡단보도 구간 위일 때만 확실하다고 봅니다
     const i = foot[0] ?? q.i;
-    found.push({ id, p, along: q.along, d: q.d, road: !ON_FOOT.has(uses[q.i]), mine, foot: foot.length > 0, part: foot.length < segs.length, walk: foot.length ? bearing(coords[i], coords[i + 1]) : null });
+    const walked = names?.[q.i]?.replace(/\s/g, ''), aside = over === undefined || (!!over && !!walked && over !== walked); // 걷는 길 자체를 가로지르는 횡단보도는 건널 곳이 아닙니다
+    found.push({ id, p: [p[0], p[1]], along: q.along, d: q.d, road: !ON_FOOT.has(uses[q.i]), aside, pub: over !== undefined, mine, foot: foot.length > 0, part: foot.length < segs.length, walk: foot.length ? bearing(coords[i], coords[i + 1]) : null });
   };
   pins.forEach((x) => add(x.id, x.p, true));
-  nodes.forEach((p) => add(idOf(p), p, false));
+  nodes.forEach((p) => add(idOf(p), p, false, p[2]));
   const straight = (a) => a > 12 && a < cum.at(-1) - 12 && angle(bearing(pointAt(coords, cum, a - 15), pointAt(coords, cum, a)), bearing(pointAt(coords, cum, a), pointAt(coords, cum, a + 15))) < 35;
 
   const hit = found.filter((x) => !skip.has(x.id) && (x.mine || force.has(x.id) || x.foot)).map((x) => ({ ...x, guess: x.foot && x.part && !x.mine && !force.has(x.id) }))
@@ -258,22 +259,25 @@ export function crossingsOn(route, nodes, pins = [], skip = new Set(), force = n
     const x = hit[i], y = hit[i - 1];
     if (!x.mine && !y.mine && x.foot && y.foot && x.along - y.along < 25 && angle(x.walk, y.walk) < 30) hit.splice(i, 1);
   }
-  const side = found.filter((x) => !x.foot && x.road && x.d > 5 && !skip.has(x.id) && straight(x.along)
+  const side = found.filter((x) => !x.foot && x.road && x.aside && x.d > 5 && !skip.has(x.id) && straight(x.along)
     && !found.some((y) => y.d <= 5 && Math.abs(y.along - x.along) < 6)).sort((a, b) => a.d - b.d);
   // 사용자가 한쪽을 "안 건넘"으로 뺐다면 같은 교차로의 반대쪽도 다시 추정하지 않습니다
   const no = found.filter((x) => skip.has(x.id));
   for (const x of side) if (![...hit, ...no].some((y) => Math.abs(y.along - x.along) < 25))
     hit.push({ ...x, guess: true, walk: bearing(pointAt(coords, cum, x.along - 5), pointAt(coords, cum, x.along + 5)) });
-  return hit.sort((a, b) => a.along - b.along);
+  const out = hit.sort((a, b) => a.along - b.along);
+  out.beside = found.filter((x) => x.pub && !skip.has(x.id) && !out.some((y) => y.id === x.id)).length; // 길 옆에 있지만 건너는지 알 수 없는 곳의 수
+  return out;
 }
 export const idOf = (p) => p[1].toFixed(5) + ',' + p[0].toFixed(5);
 
 // 두 자료의 횡단보도 위치를 합칩니다. more의 점은 base의 점이 약 20m 안에 없을 때만 더합니다
+// 더한 점은 [경도, 위도, 건너는 도로 이름]입니다. 이름이 있는지로 공공데이터인지 구분합니다
 export function join(base, more) {
   const cell = (p, dx = 0, dy = 0) => `${Math.floor(p[0] / 3e-4) + dx},${Math.floor(p[1] / 3e-4) + dy}`, grid = new Map(); // 한 칸 약 26 × 33m: 이웃 칸까지 보면 20m 안의 점이 모두 있습니다
   if (more.length) for (const p of base) grid.set(cell(p), [...(grid.get(cell(p)) || []), p]);
   const near = (p) => [-1, 0, 1].some((dx) => [-1, 0, 1].some((dy) => grid.get(cell(p, dx, dy))?.some((q) => meters(p, q) <= 20)));
-  return [...base, ...more.filter((p) => !near(p)).map((p) => [p[0], p[1]])];
+  return [...base, ...more.filter((p) => !near(p)).map((p) => [p[0], p[1], p[2] || ''])];
 }
 
 // ---------- 검색 자동완성 ----------
