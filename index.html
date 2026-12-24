@@ -45,11 +45,13 @@
   <button id="grab" type="button" aria-label="정보 접기·펼치기"></button>
   <p id="msg" role="status"></p>
   <section id="fast" class="quick" aria-label="저장한 곳으로 길찾기" hidden></section>
+  <section id="again" hidden></section>
   <section id="place" hidden></section>
   <section id="done" hidden></section>
   <section id="mine" hidden><h2 id="mineTitle">내 신호등</h2><p class="hint">직선거리로 어림해서 알려 드려요.</p><ul id="own"></ul></section>
   <section id="trip" hidden>
     <div id="cards" role="group" aria-label="길 고르기"></div>
+    <p id="viaRow" hidden><span></span><button type="button" data-a="unvia">빼기</button></p>
     <div id="sum"><h1 id="eta"></h1><button id="demo" type="button">미리 보기</button><button id="go" class="main" type="button"></button></div>
     <div id="view" role="group" aria-label="보기 방식"><button type="button" data-v="map">다음 신호</button><button type="button" data-v="list">신호 모두</button><button type="button" data-v="steps">길 순서</button></div>
     <ol id="tiles"></ol>

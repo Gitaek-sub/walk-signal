@@ -104,7 +104,7 @@ let shops = false; // Overture를 받고 있는지
 export const ready = new Promise((ok) => map.on('load', () => {
   document.querySelector('.maplibregl-ctrl-attrib')?.classList.remove('maplibregl-compact-show'); // 저작자 표시는 i 버튼으로 접어 둡니다
   icons();
-  const before = map.getStyle().layers.find((l) => l.id === 'house').id, next = map.getStyle().layers[map.getStyle().layers.findIndex((l) => l.id === before) + 1]?.id;
+  const before = map.getStyle().layers.find((l) => l.id === 'house')?.id, next = map.getStyle().layers[map.getStyle().layers.findIndex((l) => l.id === before) + 1]?.id;
   const osm = { type: 'symbol', source: 'openmaptiles', 'source-layer': 'poi' }, stop = ['in', ['get', 'class'], ['literal', OSM.bus]], train = ['in', ['get', 'class'], ['literal', OSM.rail]];
   map.addLayer({ id: 'poi', ...osm, minzoom: 14.5, filter: ['all', notShop, ['has', 'name'], ['!', stop], ['!', train], ['<=', ['coalesce', ['get', 'rank'], 99], ['step', ['zoom'], 6, 16, 20, 17, 999]]], ...label(osmIcon, osmColor, { 'symbol-sort-key': ['coalesce', ['get', 'rank'], 99] }) }, next);
   map.addLayer({ id: 'bus', ...osm, minzoom: 16.5, filter: stop, ...label('p-bus', KIND.bus[0], { 'icon-size': 0.8, 'text-size': 11.5 }) }, next);
@@ -155,6 +155,14 @@ export function around(p, r = 60) {
     if (d <= r && (!best || score < best.score)) best = { ...x, d, score };
   }
   return best;
+}
+// 받아 둔 장소를 종류로 찾습니다. 화장실은 이름이 없는 곳이 많아 따로 봅니다
+export function nearby(kind, c) {
+  delete cache[0.45]; // 지도를 막 옮긴 뒤라 새로 읽습니다
+  const wc = kind === 'wc' && map.getSource('openmaptiles') ? map.querySourceFeatures('openmaptiles', { sourceLayer: 'poi', filter: ['==', ['get', 'class'], 'toilets'] }).filter((f) => f.geometry.type === 'Point').map((f) => read(f) || { name: '화장실', p: f.geometry.coordinates.map((v) => +v.toFixed(6)) }) : null, seen = [];
+  return (wc || loaded(0.45).filter((x) => x.group === kind && (kind !== 'store' || x.kind === '편의점'))).map((x) => ({ ...x, d: meters(c, x.p) })).sort((a, b) => a.d - b.d)
+    .filter((x) => !seen.some((y) => y.name === x.name && meters(x.p, y.p) < (kind === 'rail' ? 500 : 20)) && seen.push(x)).slice(0, 15)
+    .map(({ name, kind: k, addr, p }) => ({ name, kind: k, addr, p, sub: [k !== name && k, addr].filter(Boolean).join(' · ') || (around(p, 80) ? around(p, 80).name + ' 근처' : '') }));
 }
 // 받아 둔 장소를 이름으로 찾습니다 (자동완성 서버에 없는 가게)
 export function named(q) {

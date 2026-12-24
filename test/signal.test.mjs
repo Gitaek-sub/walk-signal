@@ -262,3 +262,11 @@ test('방향을 아는 횡단보도: 걷는 쪽과 나란한 곳만 넣고, 횡�
   assert.equal(S.crossingsOn(foot, [at(110, 12, '')]).length, 0);
   assert.deepEqual(S.join([], [[127, 37, 0], [127.01, 37]]).map((p) => p[2]), [0, '']); // 0도(남북)도 방향입니다
 });
+
+test('공유 링크: 좌표와 이름을 읽고, 이상한 값은 버린다', () => {
+  assert.deepEqual(S.linked('#to=37.566300,126.977900,' + encodeURIComponent('서울시청, 앞')), { p: [126.9779, 37.5663], name: '서울시청, 앞' });
+  assert.deepEqual(S.linked('#to=37.5663,126.9779'), { p: [126.9779, 37.5663] });
+  assert.deepEqual(S.linked('#to=37.5663,126.9779,%E0%A4%A'), { p: [126.9779, 37.5663] });
+  for (const h of ['', '#to=', '#to=1,2', '#to=48.85,122.35', '#to=37.5663,126.9779x', '#to=NaN,NaN']) assert.equal(S.linked(h), null, h);
+  assert.equal(S.linked('#to=37.5,127.0,' + 'a'.repeat(99)).name.length, 40);
+});

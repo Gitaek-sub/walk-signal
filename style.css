@@ -195,3 +195,7 @@ dialog input{width:100%;height:48px;margin-top:6px;padding:0 12px;border:2px sol
   #locate{bottom:12px}
   .maplibregl-ctrl-bottom-left{bottom:0!important;left:420px!important}
 }
+#viaRow{display:flex;align-items:center;justify-content:space-between;gap:8px;margin:0 0 10px;font-weight:600}
+#viaRow span{overflow:hidden;text-overflow:ellipsis;white-space:nowrap}#viaRow button{flex:none;min-height:38px;padding:0 14px}
+.links{display:flex;gap:8px;margin-top:8px}.links>*{flex:1;display:flex;align-items:center;justify-content:center;min-height:44px;border-radius:12px;background:none;border:1px solid var(--line);color:var(--ink);font:inherit;font-size:15px;font-weight:600;text-decoration:none}
+.links>:active{background:rgba(0,0,0,.06)}

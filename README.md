@@ -5,6 +5,8 @@
 - 지도에서 아무 곳이나 누르면 핀이 꽂히고 장소 이름·주소·걸리는 시간이 나와요. 이름이 없는 자리는 도로명과 "○○ 근처"로 알려 줘요
 - 출발지·도착지를 검색, 최근 기록, 저장한 곳(집·회사), 지도에서 고르기로 정하고 서로 바꿀 수 있어요
 - 길을 최대 3개까지 비교해요(시간, 거리, 신호 수, 계단). 계단을 피하는 길도 찾아요
+- 경유지 한 곳, 가까운 편의점·카페·약국·화장실·지하철역 찾기, 카카오맵 로드뷰 열기, 목적지 링크 보내기(내 위치는 넣지 않아요)
+- 안내 도중 브라우저가 페이지를 지워도 3시간 안에 다시 열면 이어서 갈 수 있어요
 - 안내: 다음 꺾는 곳과 거리, 음성, 가는 방향이 위로 오는 지도, 지나온 길 표시, 도착 시각, 경로를 벗어나면 다시 찾기
 - **미리 걸어보기**: 나가지 않고도 경로를 6배 속도로 따라가 볼 수 있어요
 - 횡단보도마다 지금 색과 남은 시간, 도착할 때의 색을 보여 줘요
@@ -21,9 +23,42 @@
 | 1 | 실시간 API | 서울 일부, 울산(보행신호 유무 미확인) | 무료 인증키 |
 | 2 | 직접 잰 주기로 예측 | 전국 | 없음 |
 | 3 | 다른 사람이 잰 주기 | 누군가 재서 올린 곳 | 공유 서버(아래) |
+| 4 | 서울시 신호 기록으로 만든 시간표 | 서울 4,562곳 | 없음 |
 
 - 전국 통합 API([15157604](https://www.data.go.kr/data/15157604/openapi.do))의 공식 데이터카드(2026-12-17)에 적힌 제공 범위는 서울·울산 두 곳이에요. 다른 지역이 추가되면 `signal.js`의 `parseNational`에 시간 단위만 추가하면 돼요.
 - 실시간 API는 **지금 색이 끝나는 시각**만 알려 줘요. 몇 분 뒤를 예측하려면 주기가 필요해서, 서울에서도 신호를 한 번 재 두면 예측 범위가 넓어져요.
+
+## 서울 신호 시간표
+
+서울시가 [신호제어기 신호 및 잔여시간](https://t-data.seoul.go.kr/dataprovide/trafficdataviewfile.do?data_id=10382)으로 날마다 올리는 1초 단위 기록에서, 재지 않은 횡단보도의 신호를 미리 계산해요. `data/clock.json`에 들어 있고 인증키가 필요 없어요.
+
+- 서울 신호는 자정을 기준으로 정해진 주기로 돌아요(초록이 켜지는 시각 = 위상 + 주기 × n). 10분 칸마다 주기·위상·초록 길이를 찾고, **평일끼리·주말끼리 두 날 이상 같고 어긋나는 날이 없는 칸만** 남겨요. 한 주기에 초록불이 두 번 켜지는 횡단보도(신호 724개)도 다뤄요.
+- 버튼을 눌러야 켜지는 신호처럼 초록불이 빠지는 때가 있는 곳은, 원본을 1초마다 견주어 초록 예측의 5% 넘게 빨강이던 줄을 빼요(`tools/seoul_verify.mjs`). 충분히 견주지 못한 줄도 빼요.
+- 쓴 날: 2026-12-12 ~ 12-23의 12일(평일 8일, 주말 4일). 기록이 빈 시간대가 있어서 쓸 수 있는 곳이 시각마다 달라요. 평일 오전 0시~저녁 8시에는 약 2,100~4,000곳, 주말은 새벽 2시~오전 9시에 약 2,000~4,000곳이고 **밤 9시 뒤와 주말 낮 12~1시에는 거의 없어요.**
+- 검증 1: 하루(12-22)를 빼고 만든 시간표를 그날의 원본 약 6,000만 건과 1초마다 견주면 색이 99.6% 같았어요(바뀌는 순간의 앞뒤 3초는 제외). 켜진 시각은 다섯 날에서 96~99%가 ±2초 안이었어요.
+- 검증 2: 틀리는 줄을 뺄 때 하루를 빼 두고 그날의 원본과 견준 결과예요. 이 표의 시간표 자체는 12일을 모두 써서 만들었어요.
+
+  | 빼 둔 날 | 색이 같음 | 초록이라 했는데 빨강(빼기 전 → 뒤) |
+  | --- | --- | --- |
+  | 12-23 (수) | 99.98% | 1.62% → 0.06% |
+  | 12-22 (화) | 99.98% | 1.45% → 0.06% |
+  | 12-18 (금) | 99.94% | 1.65% → 0.14% |
+  | 12-20 (일) | 99.99% | 1.75% → 0.01% |
+  | 12-13 (일) | 99.99% | 1.68% → 0.01% |
+
+- **이 비교는 서울시 기록끼리 맞춰 본 것이에요. 길에서 보이는 불과 비교하지는 못했어요.** 그래서 앱에서는 점선 타일과 "검증 전 예측"으로 나와요. 직접 재면 잰 값을 먼저 써요.
+- 방향: `NT` 보행 신호는 교차로 서쪽 횡단보도로 봐요. 그 횡단보도를 가로지르는 직진 차량이 함께 초록인 시간이 0.6%뿐이라는 것으로 확인했어요. 5%가 넘게 겹치는 신호는 뺐어요.
+- 공휴일과 기록이 비어 있는 시간대에는 나오지 않아요. 서울시가 신호 계획을 바꾸면 틀릴 수 있으니 가끔 새 기록으로 다시 만들어야 해요.
+
+```
+unzip -p signalPhaseTimeFusion_20261222.zip | node tools/seoul_changes.mjs > 20261222.json   # 날마다
+node tools/seoul_timetable.mjs v2xCrossroadMapInformation.csv 20261221.json 20261222.json ...   # data/clock.json
+unzip -p signalPhaseTimeFusion_20261222.zip | node tools/seoul_verify.mjs > v22.json             # 날마다 원본과 견주기
+node tools/seoul_verify.mjs --drop v21.json v22.json ...                                        # 틀리는 줄 빼기
+node tools/seoul_timetable.mjs v2xCrossroadMapInformation.csv 다른날들.json --check 20261223.json # 검증
+```
+
+교차로 위치는 T-Data의 [교차로 MAP 정보](https://t-data.seoul.go.kr/dataprovide/trafficdataviewfile.do?data_id=10144)를 써요. 둘 다 서울특별시, CC BY예요.
 
 ## 신호 재기
 
@@ -93,7 +128,7 @@ node tools/import_cycles.mjs 받은파일.csv
 
 | 방법 | 지역 | 내용 | 앱에 반영 |
 | --- | --- | --- | --- |
-| [서울 신호제어기 신호 및 잔여시간](https://t-data.seoul.go.kr/dataprovide/trafficdataviewfile.do?data_id=10382) | 서울 약 2,300개 교차로 | 날마다 올라오는 실제 신호 기록(0.2~1.4GB). [공개된 도구](https://github.com/seokhyeon20261691-jpg/seoul-signal-clock)로 시간표를 만들 수 있어요 | 아직 |
+| [서울 신호제어기 신호 및 잔여시간](https://t-data.seoul.go.kr/dataprovide/trafficdataviewfile.do?data_id=10382) | 서울 약 2,300개 교차로 | 날마다 올라오는 실제 신호 기록 | **반영** (위 "서울 신호 시간표") |
 | [경찰청 교차로계획정보서비스](https://www.data.go.kr/data/15056569/openapi.do) | 서울 주요 교차로 | 요일·시간대별 신호 운영계획. 무료, 자동승인 | 아직 |
 | [UTIC 신호 개방 데이터](https://www.utic.go.kr/guide/newUtisData.do) | 인천·대구 | 운영계획과 시그널맵. 신청 후 인증키 발급 | 아직 |
 | [강릉시 신호개방데이터](https://its.gn.go.kr/information/openApi) | 강릉 | 주기, 옵셋, 현시값, 보행맵 | 아직 |
@@ -128,7 +163,7 @@ node tools/import_cycles.mjs 받은파일.csv
 ## 확인된 것과 확인되지 않은 것
 
 - 확인: 계산 로직(`node --test`), 길찾기·검색·지도의 실제 응답, 가짜 위치를 이용한 안내와 재탐색, 모의 응답을 이용한 실시간 신호·TMAP·브이월드 연결, 로컬 서버를 이용한 공유(실제 Cloudflare에서는 아직 미확인)
-- **미확인: 인증키를 쓴 실제 실시간 신호·TMAP·브이월드, 현장 신호와의 일치, 실제 휴대폰에서의 보행 안내·음성·나침반**
+- **미확인: 인증키를 쓴 실제 실시간 신호·TMAP·브이월드, 현장 신호와의 일치(서울 시간표 포함), 실제 휴대폰에서의 보행 안내·음성·나침반**
 - 시간 단위: 명세의 필드 이름은 "센티초"지만 울산은 1/1000초, 서울은 1/10초로 처리해요(공식 샘플과 공개 실측 기록에 근거).
 - 서울의 방향 코드는 `교차로 중심에서 본 횡단보도 방위 + 90°`로 해석해요. 공식 문서가 아닌 [공개 실측 기록](https://github.com/mjc1527/seoulBusTracker/blob/main/server/signals.py)에 근거해서 "방향 추정"으로 표시해요. 울산은 근거가 없어 모든 방향이 같을 때만 표시해요.
 - OSM에 보행로가 부족한 지역은 경로가 크게 돌아갈 수 있어요. 이때는 **내 신호등**이 더 정확해요.
@@ -140,8 +175,9 @@ node tools/import_cycles.mjs 받은파일.csv
 - `data/crossings.json` 전국 신호 횡단보도 15,547곳 `[경도, 위도]` (WGS84, OSM 2026-12-22). 갱신: `node tools/build_crossings.mjs`
 - `data/cycles.json` 공공데이터 횡단보도 `[경도, 위도, 건너는 도로, 초록(초), 빨강(초)]`. 만들기: `node tools/import_cycles.mjs`
 - `data/seoul.json` 서울 보행등 횡단보도 `[경도, 위도, 건너는 방향(0~179°)]`. 만들기: `node tools/import_seoul.mjs 횡단보도정보.csv A004_A.shp A004_A.dbf`
+- `data/clock.json` 서울 신호 시간표 `{at: {횡단보도: 표 번호}, sig: ["교차로번호 방향"], tables: [[평일 줄], [주말 줄]]}`, 줄 = `[시작 분, 끝 분, 주기, 위상, 초록(, 위상, 초록)]`
 - `worker/seoul.js` 서울 중계, `worker/share.js` 공유 서버, `test/` 시험(`node --test`)
 
 ## 사용한 무료 서비스
 
-지도 [OpenFreeMap](https://openfreemap.org), 가게·시설 [Overture Maps](https://overturemaps.org)(2026년 12월판, 매달 새 판을 자동으로 써요), 경로 [Valhalla(FOSSGIS)](https://valhalla1.openstreetmap.de)와 예비 [OSRM(FOSSGIS)](https://routing.openstreetmap.de), 검색·주소 [Nominatim](https://nominatim.org), 자동완성 [Photon](https://photon.komoot.io), 신호 횡단보도 [전국횡단보도표준데이터](https://www.data.go.kr/data/15028201/standard.do)(지방자치단체, 공공데이터포털), 데이터 © OpenStreetMap contributors(ODbL). 모두 키가 없는 공용 서버라 개인 용도에 알맞아요. 쓰는 사람이 많아지면 자체 서버나 유료 서비스로 바꿔야 해요.
+지도 [OpenFreeMap](https://openfreemap.org), 가게·시설 [Overture Maps](https://overturemaps.org)(2026년 12월판, 매달 새 판을 자동으로 써요), 경로 [Valhalla(FOSSGIS)](https://valhalla1.openstreetmap.de)와 예비 [OSRM(FOSSGIS)](https://routing.openstreetmap.de), 검색·주소 [Nominatim](https://nominatim.org), 자동완성 [Photon](https://photon.komoot.io), 신호 횡단보도 [전국횡단보도표준데이터](https://www.data.go.kr/data/15028201/standard.do)(지방자치단체, 공공데이터포털), 서울 신호 시간표 [서울특별시 T-Data](https://t-data.seoul.go.kr)(CC BY), 데이터 © OpenStreetMap contributors(ODbL). 모두 키가 없는 공용 서버라 개인 용도에 알맞아요. 쓰는 사람이 많아지면 자체 서버나 유료 서비스로 바꿔야 해요.

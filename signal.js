@@ -31,28 +31,36 @@ export function advise(p, left, pace) {
 }
 
 // ---------- 신호 상태 ----------
-// sig = {on, end, green?, red?, err?} : 지금 색(on=초록), 그 색이 끝나는 시각, 초록·빨강 길이
+// sig = {on, end, green?, red?, err?, after?} : 지금 색(on=초록), 그 색이 끝나는 시각, 초록·빨강 길이
+// after = 한 주기에 초록불이 두 번이면, 지금 색 다음부터 차례대로 [길이...] (색은 번갈아 바뀜)
 
 export function stateAt(sig, t) {
   if (!sig) return null;
   if (t < sig.end) return { on: sig.on, left: (sig.end - t) / 1000 };
+  if (sig.after) {
+    let e = mod((t - sig.end) / 1000, sig.after.reduce((a, b) => a + b, 0));
+    for (const [i, len] of sig.after.entries()) { if (e < len) return { on: (i % 2 === 0) !== sig.on, left: len - e }; e -= len; }
+  }
   if (!sig.green || !sig.red) return null;            // 주기를 모르면 다음 색부터는 말하지 않습니다
   const c = sig.green + sig.red, e = mod((t - sig.end) / 1000, c);
   const first = sig.on ? sig.red : sig.green;
   return e < first ? { on: !sig.on, left: first - e } : { on: sig.on, left: c - e };
 }
 
+// 초록불 s가 끝나고 다음 초록불까지(초). 모르면 null
+const turnOn = (sig, s, t) => (sig.after ? s.left + stateAt(sig, t + s.left * 1000 + 1).left : sig.red ? s.left + sig.red : null);
+
 // from에 출발해 dist를 speed로 걸을 때 도착 시점의 신호와, max 이하로 서두르면 잡을 수 있는 초록불(hurry = 필요한 최소 속도)
 // open = 지금 켜진 초록불이 도착할 때까지 이어짐, next = 지금부터 다음 초록불이 켜질 때까지(초)
 export function plan(sig, from, dist, speed, max) {
-  const arrive = from + (dist / speed) * 1000, s = stateAt(sig, arrive);
+  const arrive = from + (dist / speed) * 1000, s = arrive > sig.until ? null : stateAt(sig, arrive); // until: 시간대가 바뀌면 신호 계획도 바뀝니다
   if (!s) return { arrive, state: null, wait: null };
   const slack = sig.err || 0, now = stateAt(sig, from);
-  const open = now.on && from + now.left * 1000 > arrive, next = now.on ? (sig.red ? now.left + sig.red : null) : now.left;
+  const open = now.on && from + now.left * 1000 > arrive, next = now.on ? turnOn(sig, now, from) : now.left;
   const need = Math.min(NEED, (sig.green || NEED * 2) / 2);
   const ok = (t) => { const x = stateAt(sig, t); return x?.on && x.left >= need + slack; };
   if (ok(arrive)) return { arrive, state: s, wait: 0, open, next };
-  const wait = s.on ? (sig.red ? s.left + sig.red : null) : s.left;
+  const wait = s.on ? turnOn(sig, s, arrive) : s.left;
   let hurry = null;
   for (let t = arrive - 1000; dist / ((t - from) / 1000) <= max && t > from; t -= 1000)
     if (ok(t)) { hurry = dist / ((t - from) / 1000); break; }
@@ -81,6 +89,21 @@ export function fromRecord(rec, t) {
     on, end: t + (on ? rec.green - e : c - e) * 1000, green: rec.green, red: rec.red, err,
     days, verified: days === 0 || rec.days > 0, stale: err > Math.min(12, rec.green / 2),
   };
+}
+
+// ---------- 서울시 기록으로 만든 시간표 ----------
+// table = [평일, 주말], 각각 [[시작 분, 끝 분, 주기, 위상, 초록 길이]...]. 한 주기에 두 번 켜지면 뒤에 위상과 초록 길이가 하나 더. 만드는 법은 tools/seoul_timetable.mjs
+// 공휴일에 어느 시간표로 도는지는 확인하지 못했으므로 쓰지 않습니다
+const HOLIDAYS = new Set('2026-12-25 2027-01-01 2027-02-08 2027-02-09 2027-03-01 2027-05-03 2027-05-05 2027-05-13 2027-07-19 2027-08-16 2027-09-14 2027-09-15 2027-09-16 2027-10-04 2027-10-11 2027-12-27'.split(' '));
+export function fromTable(table, t) {
+  if (!table || HOLIDAYS.has(new Date(t + KST).toISOString().slice(0, 10))) return null;
+  const s = mod(t + KST, DAY) / 1000, row = table[+weekend(t)].find((r) => s >= r[0] * 60 && s < r[1] * 60);
+  if (!row) return null;
+  const [, end, c, phase, green, phase2, green2] = row, e = mod(s - phase, c), until = t + (end * 60 - s) * 1000;
+  if (phase2 === undefined) { const on = e < green; return { on, end: t + (on ? green - e : c - e) * 1000, green, red: c - green, err: 2, until }; }
+  const gap = mod(phase2 - phase, c), len = [green, gap - green, green2, c - gap - green2]; let i = 0, left = len[0] - e;
+  while (left <= 0) left += len[++i];
+  return { on: i % 2 === 0, end: t + left * 1000, green: Math.min(green, green2), err: 2, until, after: [1, 2, 3, 4].map((k) => len[(i + k) % 4]) };
 }
 
 // ---------- 여럿이 잰 신호 ----------
@@ -395,6 +418,13 @@ export function tmapRoute(json) {
   return { coords, uses, turns: turns.map(({ i, name }) => ({ i, name })), walks };
 }
 // TMAP과 우리 횡단보도 자료는 좌표가 조금 다르므로, 횡단보도마다 25m 안의 가장 가까운 신호를 짝지어 id를 돌려줍니다
+// 공유 링크 "#to=위도,경도,이름" → {p, name}. 밖에서 온 값이라 우리나라 안의 좌표인지 봅니다. 아니면 null
+export function linked(hash) {
+  const m = /^#to=(\d{2}\.\d{1,8}),(\d{3}\.\d{1,8})(?:,(.*))?$/.exec(hash || ''); if (!m) return null;
+  const lat = +m[1], lon = +m[2]; if (lat < 33 || lat > 38.7 || lon < 124.5 || lon > 132) return null;
+  let name = ''; try { name = decodeURIComponent(m[3] || '').replace(/[\u0000-\u001f\u202a-\u202e\u2066-\u2069]/g, '').trim().slice(0, 40); } catch { /* 깨진 이름 */ }
+  return { p: [lon, lat], ...(name && { name }) };
+}
 export const matched = (walks, list) => (walks || []).flatMap((w) => {
   const x = list.filter((v) => Math.abs(v.p[1] - w[1]) < 3e-4).map((v) => [meters(w, v.p), v.id]).sort((a, b) => a[0] - b[0])[0];
   return x && x[0] <= 25 ? [x[1]] : [];
