@@ -122,13 +122,13 @@ async function overture() {
   const seen = ['step', ['zoom'], 0.95, 16, 0.85, 17, 0.6, 18, 0.45]; // 멀리서는 확실한 곳만 보입니다
   map.addLayer({ id: 'shops', type: 'symbol', source: 'places', 'source-layer': 'place', minzoom: 15,
     filter: ['all', ['has', '@name'], ['>=', ['get', 'confidence'], seen], ['!=', ['get', 'operating_status'], 'permanently_closed'], ...OSM_HAS.map((w) => ['!', has(w)])],
-    ...label(byTax((k) => 'p-' + k), byTax((k) => KIND[k][0]), { 'text-field': ['get', '@name'], 'symbol-sort-key': ['-', 0, ['get', 'confidence']] }) }, 'poi');
+    ...label(byTax((k) => 'p-' + k), byTax((k) => KIND[k][0]), { 'text-field': ['let', 'n', ['get', '@name'], ['let', 'i', ['index-of', ' / ', ['var', 'n']], ['case', ['>', ['var', 'i'], 0], ['slice', ['var', 'n'], 0, ['var', 'i']], ['var', 'n']]]], 'symbol-sort-key': ['-', 0, ['get', 'confidence']] }) }, 'poi');
   shops = true; map.setFilter('poi', ['all', map.getFilter('poi'), ['!', ['in', ['get', 'class'], ['literal', SHOPS]]]]);
 }
 const LAYERS = ['rail', 'bus', 'poi', 'shops'];
 const groupOf = (q) => TAX.find(([, w]) => (q.taxonomy || '').includes(`"${w}"`))?.[0] || Object.keys(OSM).find((k) => OSM[k].includes(q.class)) || 'etc';
 function read(f) { // 지도 자료 → {name, kind, p, addr}
-  const q = f.properties, name = q['@name'] || q['name:ko'] || q.name; if (!name) return null;
+  const q = f.properties, name = (q['@name'] || q['name:ko'] || q.name || '').split(' / ')[0]; if (!name) return null;
   let addr = ''; try { addr = JSON.parse(q.addresses)[0].freeform || ''; if (!/[가-힣]/.test(addr)) addr = ''; } catch { /* 주소가 없는 자료 */ }
   const exit = q.subclass === 'subway_entrance';
   return { name: exit && /^\d+(-\d+)?$/.test(name) ? name + '번 출구' : name, kind: NAMES[q.basic_category || q.subclass] || NAMES[q.class] || KIND[groupOf(q)][2], group: groupOf(q), addr, sure: q.confidence ?? 0.9, p: f.geometry.coordinates.map((v) => +v.toFixed(6)) };

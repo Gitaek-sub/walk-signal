@@ -330,7 +330,7 @@ function refreshCrossings() { routes.forEach(settle); if (route && !routes.inclu
 let lock = null;
 const keepAwake = async () => { try { if ((nav || (me && mine().length)) && (!lock || lock.released)) lock = await navigator.wakeLock?.request('screen'); } catch { /* 절전 모드 등: 화면 유지 없이 계속 */ } };
 document.addEventListener('visibilitychange', () => { if (!document.hidden) { keepAwake(); poll(); } });
-const told = new Map();                        // 단계 → 어디까지 말했는지
+const told = new Map();                        // 안내 지점(10m 단위) → 어디까지 말했는지. 신호 정보가 바뀌면 단계를 새로 만들므로 위치로 기억합니다
 function talk(t) {
   if (!voice || !window.speechSynthesis) return;
   const u = new SpeechSynthesisUtterance(t); u.lang = 'ko-KR'; u.voice = speechSynthesis.getVoices().find((v) => /^ko/.test(v.lang)) || null;
@@ -339,17 +339,17 @@ function talk(t) {
 const markOf = (s) => (s.mark ??= around(S.along(route, s.along), 35)?.name); // 가까운 가게·건물 이름. 지도 자료를 받은 뒤에 채워집니다
 function announce(t) { // 60m 앞과 15m 앞에서 한 번씩, 긴 직진은 처음에 한 번 말합니다
   const s = route.steps.find((x) => x.along > progress - 5 && x.kind !== 'start'); if (!s) return;
-  const d = s.along - progress, stage = d < 15 ? 2 : d < 60 ? 1 : d > 120 ? 0 : -1;
+  const k = Math.round(s.along / 10), d = s.along - progress, stage = d < 15 ? 2 : d < 60 ? 1 : d > 120 ? 0 : -1;
   const x = s.id && route.cross.find((c) => c.id === s.id), g = x && signalOf(x.id, t), now = g?.sig && S.stateAt(g.sig, t);
-  if (stage === 2 && now?.on && told.get(s) === 2 && s.red) { s.red = false; talk('초록불로 바뀔 시간이에요. 신호를 확인하고 건너세요'); }
+  if (stage === 2 && now?.on && told.get(k) === 2 && s.red) { s.red = false; talk('초록불로 바뀔 시간이에요. 신호를 확인하고 건너세요'); }
   if (stage === 2 && now && !now.on) s.red = true;
-  if (stage < 0 || (told.get(s) ?? -1) >= stage) return;
-  told.set(s, stage);
+  if (stage < 0 || (told.get(k) ?? -1) >= stage) return;
+  told.set(k, stage);
   const { say: act } = S.phrase(s, markOf(s)), m = Math.round(d / 10) * 10;
   if (stage === 0) return talk(`${m}미터 직진하세요`);
   const p = now && S.plan(g.sig, t, Math.max(0, d), speed, pace.run), how = p?.state ? guide({ ...x, left: d, later: false }, p)[0] : '';
   if (stage === 1) return talk(`${m}미터 앞, ${act}. ${how}`);
-  talk(now ? (now.on ? '지금 초록불일 시간이에요. 신호를 확인하고 건너세요' : `${Math.ceil(now.left)}초 뒤 초록불이에요`) : act);
+  talk(!now ? act : !now.on ? `${Math.ceil(now.left)}초 뒤 초록불이에요` : now.left < S.NEED ? '초록불이 곧 끝날 시간이에요. 다음 신호에 건너세요' : '지금 초록불일 시간이에요. 신호를 확인하고 건너세요');
 }
 const canNav = () => !!me && !sim && (!from || S.meters(me, from.p) < 60); // 지금 서 있는 곳에서 출발하는 길인지
 function begin(first) { nav = true; last = null; told.clear(); mode('nav', true); setSnap('half'); setFollow(true); talk(first); keepAwake(); drawRoute(); render(); }
@@ -411,7 +411,7 @@ async function lookUp(x) { // 가까운 장소 이름은 지도 자료에서 바
     if (r) asks.set(k, r);
   }
   const r = asks.get(k);
-  x.addr ||= r?.addr; x.area = r?.area; x.asked = true; if (picked === x) label(x); render();
+  x.addr ||= r?.addr; x.area = r?.area; x.asked = r ? '주소가 등록되지 않은 곳이에요' : '주소를 불러오지 못했어요'; if (picked === x) label(x); render();
 }
 const label = (x) => { pickMark.getElement().lastChild.textContent = titleOf(x); };
 function pick(x, fly) {
@@ -664,7 +664,7 @@ const btn = (a, w, c = '', id = '') => `<button type="button" class="${c}" data-
 
 function card(x) { // 지도에서 고르거나 검색한 장소
   const here = org(), m = here && S.meters(here, x.p) * 1.3, far = m ? `<p class="far">${m > 3e4 ? `직선 ${dist(m / 1.3)}` : `걸어서 약 ${mins(m / speed)} · ${dist(m)}`}</p>` : '';
-  const sub = [...new Set(x.name && x.sub ? [x.sub] : [x.kind, x.name && x.addr, (x.name || x.addr) && x.area, !x.name && x.addr && x.near && `${x.near} 근처`, !x.name && !x.addr && x.area])].filter(Boolean).join(' · ') || (x.asked ? '주소가 등록되지 않은 곳이에요' : '주소를 찾고 있어요…');
+  const sub = [...new Set(x.name && x.sub ? [x.sub] : [x.kind, x.name && x.addr, (x.name || x.addr) && x.area, !x.name && x.addr && x.near && `${x.near} 근처`, !x.name && !x.addr && x.area])].filter(Boolean).join(' · ') || (x.asked || '주소를 찾고 있어요…');
   const head = `<div class="head"><div><h2>${esc(titleOf(x))}</h2><p class="sub">${esc(sub)}</p>${far}</div>`;
   if (x.aim) return `${head}</div><p class="hint">지도를 움직여서 핀을 맞추세요.</p><div class="row">${btn('close', '취소')}${btn('aim', aim === 'from' ? '여기서 출발' : aim === 'to' ? '여기로 도착' : aim === 'pick' ? '여기로 정하기' : `${aim}으로 저장`, 'main')}</div>`;
   const s = saved.find(isAt(x));
@@ -681,11 +681,11 @@ function render() {
     put($('tiles'), f.out.map(([x, p]) => tile(x, p)).join(''));
     put($('cards'), nav ? '' : routes.map((r, i) => {
       const g = r === route ? f : forecast(r, 0, t);
-      return `<button type="button" data-r="${i}" aria-pressed="${r === route}"><b>${r.kind}</b><strong>${mins(g.sec)}</strong><small>${dist(r.length)}${r.traced ? (r.cross.length ? ` · 신호 ${r.cross.length}곳` : ' · 신호 없음') : ''}${r.uses.includes('steps') ? ' · 계단' : ''}</small></button>`;
+      return `<button type="button" data-r="${i}" aria-pressed="${r === route}"><b>${r.kind}</b><strong>${mins(g.sec)}</strong><small>${dist(r.length)}${r.cross.length || r.traced === 'ok' ? (r.cross.length ? ` · 신호 ${r.cross.length}곳` : ' · 신호 없음') : ''}${r.uses.includes('steps') ? ' · 계단' : ''}</small></button>`;
     }).join('') + `<button type="button" id="flat" aria-pressed="${flat}">계단<br>피하기</button>`);
     $('go').textContent = nav ? (sim ? '미리 보기 끝내기' : '안내 종료') : canNav() ? '안내 시작' : '미리 걸어보기';
     $('demo').hidden = nav || !canNav();
-    $('more').textContent = list.length || !route.traced ? '' : '이 길에서 신호 횡단보도를 찾지 못했어요. 건너는 곳을 지도에서 눌러 추가하세요.';
+    $('more').textContent = list.length || route.traced !== 'ok' ? '' : '이 길에서 신호 횡단보도를 찾지 못했어요. 건너는 곳을 지도에서 눌러 추가하세요.';
     if ($('path').offsetParent) put($('path'), route.steps.map((s, i) => { const h = S.phrase(s, markOf(s)), n = route.steps[i + 1]; return `<li${nav && s.along <= progress && (!n || n.along > progress) ? ' class="on"' : ''}><button type="button" data-s="${i}">${icon(s.kind)}<span>${esc(h.main)}<small>${esc(h.sub)}</small></span>${n ? `<em>${dist(n.along - s.along)}</em>` : ''}</button></li>`; }).join(''));
     if (nav) {
       const i = route.steps.findIndex((s) => s.kind !== 'start' && s.along > progress - 5), s = route.steps[i] || route.steps.at(-1), h = S.phrase(s, markOf(s)), n = route.steps[i + 1];

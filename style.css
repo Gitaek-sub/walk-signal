@@ -33,6 +33,7 @@ body.finding #found{display:block}
 #found small{display:block;color:var(--sub);font-weight:500;font-size:14px}
 #found .note{padding:14px 18px;font-weight:600;color:var(--sub)}
 .quick{display:flex;gap:8px;overflow-x:auto;scrollbar-width:none}
+#fast{margin-bottom:12px}
 #found .quick{padding:4px 18px 8px}
 .quick button{flex:none;display:flex;flex-direction:column;align-items:flex-start;justify-content:center;min-height:52px;padding:6px 14px;max-width:180px;line-height:1.25}
 .quick button small{max-width:100%;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
